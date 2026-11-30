@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.11.29.122'
+$Version = '2026.11.30.123'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -916,6 +916,20 @@ function Get-LolMatch([string]$path) {
 
 # HWiNFO (hardware monitor) loads its own signed driver from Temp as HWiNFO64A_<n>.SYS, service HWiNFO_<n>.
 # WAZ-N5DZS (Nov 2026) had it removed as an antivirus killer. A LOLDrivers-listed or unsigned file never counts.
+# Core of a driver file name: 360FsFlt_win10.sys and 360FsFlt.sys -> 360fsflt, DsArk64_win10.sys -> dsark.
+function Get-DriverStem([string]$name) {
+  $s = ([IO.Path]::GetFileNameWithoutExtension($name).ToLower() -replace '_?win\d*$', '') -replace '[^a-z0-9]', ''
+  $s -replace '(x64|x86|64|32)?\d*$', ''
+}
+# True when a file keeps the LOLDrivers name or the same maker prefix. 360 Total Security's installer
+# unpacks 360Box64_win10.sys and 360FsFlt.sys in Temp; LOLDrivers calls that driver 360fsflt_win10.sys (WAZ-L9XTM, Nov 2026).
+function Test-SameDriverName([string]$file, [string]$lolName) {
+  $a = Get-DriverStem $file; $b = Get-DriverStem $lolName
+  if ($a.Length -lt 3 -or $b.Length -lt 3) { return $false }
+  if ($a.Contains($b) -or $b.Contains($a)) { return $true }
+  $p = $b.Substring(0, 3)
+  $a.StartsWith($p) -and $p -notmatch '^(win|sys|drv|dri|mic|net|int|ser|upd|ker|nvi|amd)$'
+}
 function Test-ToolDriver([string]$img, [string]$svcName) {
   $p = ($img.Trim().Trim('"') -replace '^\\\?\?\\', '')
   # HWiNFO and GPU-Z unpack their own driver to Temp each run: HWiNFO64A_216.SYS, HWiNFO_x64_216.sys, GPU-Z-v8.sys
@@ -1758,8 +1772,7 @@ function Scan-Files {
         if ($f.Extension -ieq '.sys' -and ($lol = Get-LolMatch $f.FullName)) {
           $sev = if ($lol.kind -eq 'malicious') { 'HIGH' } else { 'WARN' }
           # Renamed vulnerable driver left in Temp: stprocessmonitor.sys as EmbeddedDriverService.sys (WAZ-P9WPT, Nov 2026).
-          $lb = ([IO.Path]::GetFileNameWithoutExtension([string]$lol.name) -replace '\d+$', '').ToLower()
-          if ($sev -eq 'WARN' -and $f.FullName -match '(?i)\\Temp\\' -and $lb.Length -ge 3 -and $f.Name.ToLower() -notlike "*$lb*" -and -not (Test-ToolDriver $f.FullName)) {
+          if ($sev -eq 'WARN' -and $f.FullName -match '(?i)\\Temp\\' -and -not (Test-SameDriverName $f.Name ([string]$lol.name)) -and (Get-DriverStem ([string]$lol.name)).Length -ge 3 -and -not (Test-ToolDriver $f.FullName)) {
             Add-Finding 'File' 'HIGH' $f.FullName "Renamed vulnerable driver ($($lol.name), LOLDrivers) left in a Temp folder by the WhatsApp malware to switch off antivirus."; return }
           # No program keeps its driver loose in AppData\Roaming\Microsoft: WinRing0x64.sys there came with a task
           # MyApp running AppData\Roaming\service.exe that Defender caught 46 times (WAZ-7CDG8/KTKVU, Nov 2026).
