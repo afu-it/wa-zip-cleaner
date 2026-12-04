@@ -469,7 +469,7 @@ Check (Has $r6 'RegValue' 'HIGH' 'Run\|ServiceController$') 'MicroPoint Run valu
 Check (Has $r6 'RegKey' 'HIGH' 'WAZTEST00001\}$' 'admin-prompt bypass') 'CLSID Shell\Manage bypass is HIGH'
 Check (Has $r6 'RegKey' 'HIGH' 'SOFTWARE\\JDBCC$') 'JDBCC settings key is HIGH'
 if ($rootOk) { Check (Has $r6 'DefExcl' 'HIGH' '^Path\|F:\\$' 'whole') 'Defender exclusion of every drive is HIGH' }
-Check (Has $r6 'Info' 'WARN' 'Firewall blocks all outgoing connections \(Domain\)') 'firewall blocking all outgoing is WARN'
+Check (Has $r6 'Info' 'HIGH' 'Firewall blocks all outgoing connections \(Domain\)' 'Set by the attacker') 'firewall blocking all outgoing is HIGH on a PC with malware'
 Check (Has $r6 'File' 'HIGH' 'Downloads\\INVOIS\.vhd\.zip$') 'double-extension lure INVOIS.vhd.zip is HIGH'
 Check (Has $r6 'Service' 'HIGH' '^EmbeddedDriverService$') 'driver service loaded from Temp is HIGH'
 Check (Has $r6 'Service' 'WARN' '^WazPing32Test$' 'Ping32') 'Ping32 service is WARN when owner unknown'
@@ -488,6 +488,7 @@ Check (-not (Test-Path "$dl\INVOIS.vhd.zip")) 'INVOIS.vhd.zip quarantined'
 Check (-not (Test-Path 'C:\Windows\Temp\EmbeddedDriverService.sys')) 'Temp driver file quarantined'
 & sc.exe query WazPing32Test | Out-Null; Check ($LASTEXITCODE -ne 0) 'Ping32 service deleted'
 Check (-not (Test-Path $p32)) 'Ping32 folder quarantined'
+Check ([string](Get-NetFirewallProfile -Profile Domain).DefaultOutboundAction -ne 'Block') 'firewall set by the attacker allows outgoing again'
 Set-NetFirewallProfile -Profile Domain -DefaultOutboundAction $fwOld
 }
 

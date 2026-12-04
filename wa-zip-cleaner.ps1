@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.01.124'
+$Version = '2026.12.04.125'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1039,7 +1039,7 @@ function Scan-Services {
   }
   # Huorong (2026): the AV killer sets the firewall to block everything going out, then allows itself.
   foreach ($fp in Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { [string]$_.DefaultOutboundAction -eq 'Block' }) {
-    Add-Finding 'Info' 'WARN' "Firewall blocks all outgoing connections ($($fp.Name))" 'Silver Fox does this so antivirus cannot update. Unless you or your IT set it, restore the firewall defaults: Windows Security > Firewall & network protection > Restore firewalls to default.'
+    Add-Finding 'Info' 'WARN' "Firewall blocks all outgoing connections ($($fp.Name))" 'Silver Fox does this so antivirus cannot update. Unless you or your IT set it, restore the firewall defaults: Windows Security > Firewall & network protection > Restore firewalls to default.' @{ FwProfile = [string]$fp.Name }
   }
 }
 
@@ -2805,6 +2805,24 @@ function Invoke-Fix($qdir) {
       if ($lua -eq 0) { Say '  UAC tadi dimatikan sepenuhnya, jadi WAJIB restart PC.' '  UAC was fully off, so a restart is required.' Yellow }
     } catch { Say "  GAGAL hidupkan semula UAC: $($_.Exception.Message)" '  FAILED to turn UAC back on.' Red }
   }
+  # Firewall that blocks all outgoing, set by the attacker (HIGH only then): back to the Windows default (allow).
+  # Written to the registry as well, because the firewall service does not run in Safe Mode.
+  $fwMap = @{ Domain = 'DomainProfile'; Private = 'StandardProfile'; Public = 'PublicProfile' }
+  foreach ($f in @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.FwProfile })) {
+    $pn = $f.Extra.FwProfile
+    $i++
+    $reg = Join-Path $qdir "reg-$i-fw.reg"
+    $fk = "HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\$($fwMap[$pn])"
+    try {
+      & reg.exe export (ConvertTo-RegExePath $fk) $reg /y | Out-Null
+      try { Set-NetFirewallProfile -Profile $pn -DefaultOutboundAction Allow -ErrorAction Stop } catch {}
+      if (Test-Path -LiteralPath $fk) { Set-ItemProperty -LiteralPath $fk -Name DefaultOutboundAction -Value 0 -Type DWord -ErrorAction Stop }
+      $pk = "HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\$($fwMap[$pn])"
+      if ((Get-ItemProperty -LiteralPath $pk -ErrorAction SilentlyContinue).DefaultOutboundAction -eq 1) { Remove-ItemProperty -LiteralPath $pk -Name DefaultOutboundAction -ErrorAction Stop }
+      $log.Add(@{ Kind = 'Reg'; Target = "$fk|DefaultOutboundAction"; Backup = $reg })
+      Say "  Firewall ($pn) dibenarkan keluar semula (tetapan asal Windows)." "  Firewall ($pn) allows outgoing connections again (Windows default)." Green
+    } catch { Say "  GAGAL betulkan firewall ($pn): $($_.Exception.Message)" "  FAILED to fix the firewall ($pn)." Red }
+  }
   # IP-guard: block its server range at once (in and out), so nothing more leaves the PC before it is removed.
   # The firewall service does not run in Safe Mode; the normal-Windows pass already blocked the server.
   $fwOn = ((Get-Service MpsSvc -ErrorAction SilentlyContinue).Status -eq 'Running') -and ((Get-Service BFE -ErrorAction SilentlyContinue).Status -eq 'Running')
@@ -3528,6 +3546,25 @@ if ($uacPol -and ($uacPol.ConsentPromptBehaviorAdmin -eq 0 -or $uacPol.EnableLUA
     Add-Finding 'Info' 'HIGH' 'Admin permission prompt is switched off' "Switched off on a PC that also shows other signs of attack ($($uacSign[0].Target)). The WhatsApp VBS campaign and ValleyRAT switch it off before installing their programs. Typing Y turns it back on (restart afterwards)."
   } else {
     Add-Finding 'Info' 'HIGH' 'Admin permission prompt is switched off' 'Programs can install themselves without asking. Not a sign of malware by itself (IT staff sometimes switch it off), but this tool always turns it back on: type Y (restart afterwards).' @{ Tidy = $true }
+  }
+}
+
+# Firewall set to block everything going out. On a PC with malware now, or with the attacker's ManageEngine or
+# IP-guard removed here in the last 30 days, the attacker set it: it stays after the clean-up otherwise
+# (WAZ-JGJFE office PC, Dec 2026: all three profiles still blocked after Safe Mode removed ManageEngine and IP-guard).
+$fwBlock = @($Findings | Where-Object { $_.Extra -is [hashtable] -and $_.Extra.FwProfile })
+if ($fwBlock.Count) {
+  $fwSign = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' } | Select-Object -First 1)
+  $fwPast = [bool](Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
+    Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) -and (Select-String -LiteralPath $_.FullName -Pattern 'ManageEngine|AdventNet|Ocular' -Quiet) })
+  if ($fwSign.Count -or $fwPast) {
+    $why = if ($fwSign.Count) { "other signs of attack on this PC ($($fwSign[0].Target))" } else { 'the attacker''s ManageEngine or IP-guard was removed from this PC' }
+    foreach ($f in $fwBlock) {
+      $f.Severity = 'HIGH'
+      # Malware already gone (only its history left): a setting to fix, not a sign the PC is still infected.
+      if (-not $fwSign.Count) { $f.Extra.Tidy = $true }
+      $f.Detail = "Set by the attacker: $why. Silver Fox blocks all outgoing connections so antivirus cannot update. Typing Y sets it back to the Windows default (allow)."
+    }
   }
 }
 
