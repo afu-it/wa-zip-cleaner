@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.04.125'
+$Version = '2026.12.04.126'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -417,7 +417,8 @@ $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attack
             '27.124.41.218', '27.124.41.182',  # victim PC (Nov 2026): ManageEngine agent logs (DCServerIPAddress) and IP-guard OAgent.ini (SIP)
             '156.234.7.51',  # second victim PC (Nov 2026): ManageEngine server in a dropped DCAgentServerInfo.json (port 8383)
             '134.122.204.75',  # WAZ-WGKLK (Nov 2026): ManageEngine agent server (DCAgent config, host WIN-6ADT374O4C4) next to the Office02a2 install kit
-            '143.92.40.187')  # IP-guard server (OAgent.ini SIP) on two office PCs, each installed next to the attacker's ManageEngine (WAZ-WXZB4 Nov 27, WAZ-JGJFE Dec 1 2026)
+            '143.92.40.187',  # IP-guard server (OAgent.ini SIP) on two office PCs, each installed next to the attacker's ManageEngine (WAZ-WXZB4 Nov 27, WAZ-JGJFE Dec 1 2026)
+            '192.229.81.104', '192.229.87.179')  # IP-guard servers (OAgent.ini SIP) next to the attacker's ManageEngine (WAZ-AU7MZ Dec 2026, WAZ-FHYGQ Nov 2026)
 # Added Oct 2026: Triage/ThreatFox ValleyRAT (Malaysian lures), Netresec Ping32 (143.92.37.168), Kaspersky QN Wallpaper,
 # Sekoia (Malaysia), Elastic TCLBANKER, and Chinese reports (ThreatBook, Huorong, QiAnXin).
 $C2Domains = '(?i)(^|\.)(fetish-friends\.com|3mkorealtd\.com|sudsmama\.com|woopami\.com|ilptour\.com|petitechanson\.com|doublemobile\.com|mcagov\.cc|roldco\.com|kcii2\.com|haijing88\.com|ggwk\.cc|yuxuanow\.top|itdd\.club|xzghjec\.com|gov-a\.(work|fit|club)|gvo-b\.club|gov-c\.club|govk\.club|swjc2025bjkb\.cn|2025swmm\.cn|zapgrande\.com|sorvetenopo(a)?te\.com|sorvetenoopote\.com|sorvetenopotel\.com|etenopote\.com|expa(h)?nsiveuser\.com|expansivebot\.com|imobiliariaricardoparanhos\.com|casadecampoamazonas\.com|bravexolutions\.com|adoblesecuryt\.com|saogeraldoshoping\.com|baskwms\.top|msopsa\.top|shoppes\.help|shaaslong\.one|baoxis\.cc|kammwv\.cc|azuheq\.s3\.ap-southeast-1\.amazonaws\.com|d156sk07toobyl\.cloudfront\.net|neescil\.top|velthora\.top|sinjiabo-1398259625\.cos\.ap-singapore\.myqcloud\.com|(bafauac|9ding)\.s3\.ap-southeast-1\.amazonaws\.com|(baolongwes|sdcwww)\.oss-ap-southeast-1\.aliyuncs\.com|(baoyuw2s|hksha3|sjdkjj23|xijkwm2|yifubafu)\.s3\.ap-southeast-1\.amazonaws\.com|(caiwuascw|facaia)\.s3\.us-east-005\.backblazeb2\.com|khltt1\.club|lsf168\.club|pxxjbh\.club|liyunee\.top|articio\.top|kyur7oz\.top|uykb10\.club|gntr30\.club|kufp16\.club|txpfproxy\.vip|jksdjkjs\.cc|shougong9\.com|thinnected\.com|tax(cerf|low|gg|zz|yy)\.top|fadaoxiao\.s3\.us-west-004\.backblazeb2\.com|xqwmwru\.top|360sdgg\.com|ef971a42\.workers\.dev|mxtestacionamentos\.com|uuuucome\.com|laosjdhd\.cn|xxxjjj250711\.com|twsww\.xin|cn-hk-oss-vip\.com|fafadownload\.com|haccrt\.top|mwkwnnn\.click|cakkaao\.com|tttkkkssww\.com|devin-us\.com|devin-hk\.shop|hasil-?gov-my\.shop|hasilgov-my\.my\.id|mida\.cam|midaoity\.my|mhftee\.my\.id|wwcvda\.my\.id|satgob-mx\.shop|mjdou\.vip)$'
@@ -917,6 +918,10 @@ function Get-LolMatch([string]$path) {
 
 # HWiNFO (hardware monitor) loads its own signed driver from Temp as HWiNFO64A_<n>.SYS, service HWiNFO_<n>.
 # WAZ-N5DZS (Nov 2026) had it removed as an antivirus killer. A LOLDrivers-listed or unsigned file never counts.
+# A random mixed-case name such as AtvUzFrZevJtTrD: letters only, 12-24 long, case flips at least three times.
+function Test-RandomFolderName([string]$n) {
+  $n -cmatch '^[A-Za-z]{12,24}$' -and [regex]::Matches($n, '[a-z][A-Z]').Count -ge 3 -and [regex]::Matches($n, '[A-Z]').Count -ge 4
+}
 # Core of a driver file name: 360FsFlt_win10.sys and 360FsFlt.sys -> 360fsflt, DsArk64_win10.sys -> dsark.
 function Get-DriverStem([string]$name) {
   $s = ([IO.Path]::GetFileNameWithoutExtension($name).ToLower() -replace '_?win\d*$', '') -replace '[^a-z0-9]', ''
@@ -1003,7 +1008,11 @@ function Scan-Services {
     # Triage (Oct 2026, SSM/SOA lures): a driver loaded straight out of a Temp folder is the antivirus killer.
     elseif (($name -eq 'EmbeddedDriverService' -or $img -match '(?i)\\Temp\\[^\\]+\.sys"?$') -and -not (Test-ToolDriver $img $name)) { $hit = "Driver loaded from a Temp folder (antivirus killer): $img" }
     # Opt-in report (Nov 2026, MicroPoint chain renamed Virtual_Linux): service MSDRIVER1005 loads ProgramData\<folder>\Security_Module.dat.
-    elseif ($img -match '(?i)\\(ProgramData|Users|AppData)\\[^"]*\.(dat|bin|tmp|log|jpg|png|txt)"?$') { $hit = "Service or driver loaded from a data file (antivirus killer, ValleyRAT MicroPoint chain): $img" }
+    # OpenHardwareMonitor / LibreHardwareMonitor (temperature and fan programs) load WinRing0 as WinRing0_1_2_0 from
+    # a Temp\tmpXXXX.tmp file (.NET GetTempFileName); WAZ-6PG72 (Dec 2026) had it removed as an antivirus killer.
+    # LOLDrivers still lists WinRing0 as vulnerable, so it stays a warning there.
+    elseif ($img -match '(?i)\\(ProgramData|Users|AppData)\\[^"]*\.(dat|bin|tmp|log|jpg|png|txt)"?$' -and
+            -not ($name -eq 'WinRing0_1_2_0' -and $img -match '(?i)\\Temp\\tmp[0-9a-f]{1,8}\.tmp"?$')) { $hit = "Service or driver loaded from a data file (antivirus killer, ValleyRAT MicroPoint chain): $img" }
     elseif ($img.IndexOf("$QuarantineRoot\", [StringComparison]::OrdinalIgnoreCase) -ge 0) { $hit = "Service runs a program from this tool's quarantine (it was moved while running and came back): $img" }
     elseif ($name -match '^(TCLService|Cndom6)$' -and $img -notmatch '(?i)\\Program Files') { $hit = "Silver Fox service (Chinese security reports): $img" }
     elseif ($img -and $img -notmatch 'OPSWAT' -and (Test-HideImage ($imf = Get-ImageFile $img)) -and -not ((Test-Path -LiteralPath $imf -PathType Leaf) -and (Test-MicrosoftSigned $imf))) {
@@ -2354,7 +2363,19 @@ function Scan-Browsers {
     $m = Join-Path $u.FullName 'Documents\WindowsPowerShell\Modules\Selenium'
     if (Test-Path -LiteralPath $m) { Add-Finding 'Info' 'WARN' "Selenium PowerShell module: $m" 'The WhatsApp worm installs this to control Chrome. Remove that folder unless you use Selenium yourself.' }
   }
-  # Extensions loaded from a folder instead of the web store.
+  # Extensions loaded from a folder instead of the web store. One in a random mixed-case folder straight under
+  # AppData\Local (AtvUzFrZevJtTrD on WAZ-AU7MZ, Dec 2026, next to the attacker's ManageEngine) is also listed as
+  # a folder; it becomes HIGH and is quarantined when the PC shows other signs of attack.
+  $extSeen = @{}
+  $addExt = {
+    param($browser, $id, $path)
+    Add-Finding 'Info' 'WARN' "$browser extension $id" "Extension loaded from a folder, not the web store: $path. Remove it in $browser > Extensions unless you added it yourself."
+    $dir = ([string]$path).TrimEnd('\')
+    if (-not $extSeen[$dir] -and $dir -match '(?i)^[A-Z]:\\Users\\[^\\]+\\AppData\\Local\\([^\\]+)$' -and (Test-RandomFolderName $Matches[1]) -and (Test-Path -LiteralPath $dir -PathType Container)) {
+      $extSeen[$dir] = $true
+      Add-Finding 'File' 'WARN' $dir "Browser extension loaded from a random-named folder ($browser). Fine if you added it yourself." @{ RandExt = $true }
+    }
+  }
   foreach ($p in Get-BrowserProfiles | Where-Object { $_.Browser -ne 'Firefox' }) {
     foreach ($pf in 'Secure Preferences', 'Preferences') {
       $file = Join-Path $p.Path $pf
@@ -2368,14 +2389,14 @@ function Scan-Browsers {
         # one loaded from a folder is a full path. Chrome's own built-in ones live under Program Files.
         foreach ($ep in @([regex]::Matches($raw, '"path"\s*:\s*"([A-Za-z]:\\\\[^"]+)"') | ForEach-Object { $_.Groups[1].Value -replace '\\\\', '\' } | Select-Object -Unique)) {
           if ($ep -match '(?i)^[A-Z]:\\Program Files' -or -not (Test-Path -LiteralPath (Join-Path $ep 'manifest.json'))) { continue }
-          Add-Finding 'Info' 'WARN' "$($p.Browser) extension $(Split-Path $ep -Leaf)" "Extension loaded from a folder, not the web store: $ep. Remove it in $($p.Browser) > Extensions unless you added it yourself."
+          & $addExt $p.Browser (Split-Path $ep -Leaf) $ep
         }
         continue
       }
       if (-not $json.extensions.settings) { continue }
       foreach ($e in $json.extensions.settings.PSObject.Properties) {
         if ($e.Value.location -eq 4 -and $e.Value.path) {
-          Add-Finding 'Info' 'WARN' "$($p.Browser) extension $($e.Name)" "Extension loaded from a folder, not the web store: $($e.Value.path). Remove it in $($p.Browser) > Extensions unless you added it yourself."
+          & $addExt $p.Browser $e.Name $e.Value.path
         }
       }
     }
@@ -3546,6 +3567,18 @@ if ($uacPol -and ($uacPol.ConsentPromptBehaviorAdmin -eq 0 -or $uacPol.EnableLUA
     Add-Finding 'Info' 'HIGH' 'Admin permission prompt is switched off' "Switched off on a PC that also shows other signs of attack ($($uacSign[0].Target)). The WhatsApp VBS campaign and ValleyRAT switch it off before installing their programs. Typing Y turns it back on (restart afterwards)."
   } else {
     Add-Finding 'Info' 'HIGH' 'Admin permission prompt is switched off' 'Programs can install themselves without asking. Not a sign of malware by itself (IT staff sometimes switch it off), but this tool always turns it back on: type Y (restart afterwards).' @{ Tidy = $true }
+  }
+}
+
+# Browser extension from a random-named folder: the attacker's when the PC shows other signs of attack.
+$extRand = @($Findings | Where-Object { $_.Extra -is [hashtable] -and $_.Extra.RandExt })
+if ($extRand.Count) {
+  $extSign = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' } | Select-Object -First 1)
+  if ($extSign.Count) {
+    foreach ($f in $extRand) {
+      $f.Severity = 'HIGH'
+      $f.Detail = "Browser extension loaded from a random-named folder on a PC with other signs of attack ($($extSign[0].Target)). Malware adds such extensions to read web pages and passwords; the folder is moved to quarantine."
+    }
   }
 }
 

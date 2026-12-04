@@ -103,6 +103,9 @@ $vlDir = "$env:ProgramData\WazVirtualLinux"
 New-Item -ItemType Directory -Force -Path $vlDir | Out-Null
 Set-Content "$vlDir\WinCombo.exe" 'dummy'; Set-Content "$vlDir\Security_Module.dat" 'dummy'
 & sc.exe create WazMsDriver type= kernel start= demand binPath= "$vlDir\Security_Module.dat" | Out-Null
+# WAZ-6PG72 (Dec 2026): OpenHardwareMonitor's WinRing0 loaded from a Temp\tmpXXXX.tmp file is not an antivirus killer.
+Set-Content "$env:TEMP\tmpWA26.tmp" 'dummy'
+& sc.exe create WinRing0_1_2_0 type= kernel start= demand binPath= "$env:TEMP\tmpWA26.tmp" | Out-Null
 # A VHD Explorer unpacked from a ZIP that was opened directly.
 $vhdUnzip = "$env:TEMP\3f2bdc19-2690-456d-b323-37b01a256dc4_Waz Test Lure.zip.dc4"
 New-Item -ItemType Directory -Force -Path $vhdUnzip | Out-Null
@@ -238,6 +241,11 @@ $prof8 = "$env:LOCALAPPDATA\Google\Chrome\User Data\Profile 8"
 New-Item -ItemType Directory -Force -Path $prof8, 'C:\Users\Public\wazext8' | Out-Null
 '{}' | Set-Content -Encoding ASCII 'C:\Users\Public\wazext8\manifest.json'
 '{"extensions":{"settings":{"abcdefghijklmnopabcdefghijklmnop":{"location":4,"path":"C:\\Users\\Public\\wazext8"}}}, broken' | Set-Content -Encoding ASCII "$prof8\Preferences"
+# WAZ-AU7MZ (Dec 2026): extension loaded from a random mixed-case folder in AppData\Local, on a PC with other malware.
+$prof9 = "$env:LOCALAPPDATA\Google\Chrome\User Data\Profile 9"; $rndExt = "$env:LOCALAPPDATA\WqzUtRkPfaNvBxL"
+New-Item -ItemType Directory -Force -Path $prof9, $rndExt | Out-Null
+'{}' | Set-Content -Encoding ASCII "$rndExt\manifest.json"
+(@{ extensions = @{ settings = @{ qrstuvwxyzabcdefqrstuvwxyzabcdef = @{ location = 4; path = $rndExt } } } } | ConvertTo-Json -Depth 6) | Set-Content -Encoding ASCII "$prof9\Secure Preferences"
 
 Write-Host '=== Scan ===' -ForegroundColor Cyan
 $r = Scan "$env:TEMP\x1.json"
@@ -260,6 +268,8 @@ Check (Has $r 'File' 'HIGH' 'Reconciliation Invoice\.zip$') 'Reconciliation Invo
 Check (Has $r 'File' 'HIGH' 'Rekonsiliasi Akun\.zip$') 'Rekonsiliasi Akun.zip (Indonesian variant) lure name is HIGH'
 Check (Has $r 'File' 'HIGH' 'WazVirtualLinux$' 'MicroPoint') 'renamed MicroPoint folder (WinCombo.exe) is HIGH'
 Check (Has $r 'Service' 'HIGH' '^WazMsDriver$' 'data file') 'driver loaded from a .dat file in ProgramData is HIGH'
+Check (-not (Has $r 'Service' 'HIGH' '^WinRing0_1_2_0$')) 'OpenHardwareMonitor WinRing0 from Temp\tmp*.tmp is not HIGH'
+Check (Has $r 'File' 'HIGH' 'AppData\\Local\\WqzUtRkPfaNvBxL$' 'random-named folder') 'extension in a random-named AppData\Local folder is HIGH on an infected PC'
 Check (Has $r 'File' 'HIGH' 'Waz Test Lure\.vhd$' 'straight from a ZIP') 'VHD opened straight from a ZIP is HIGH'
 Check (Has $r 'File' 'HIGH' 'WazMys\.zip\.WazMys\.zip\\WazMys\.vhd$' 'straight from a ZIP') 'VHD opened from a ZIP (<name>.zip.<name>.zip shape) is HIGH'
 Check (Has $r 'File' 'HIGH' 'wpscompress\\.+\\WazWps\.img$' 'straight from a ZIP or other archive') 'disk image WPS Office unpacked to Temp is HIGH'
