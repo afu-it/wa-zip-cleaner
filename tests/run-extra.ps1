@@ -104,8 +104,8 @@ New-Item -ItemType Directory -Force -Path $vlDir | Out-Null
 Set-Content "$vlDir\WinCombo.exe" 'dummy'; Set-Content "$vlDir\Security_Module.dat" 'dummy'
 & sc.exe create WazMsDriver type= kernel start= demand binPath= "$vlDir\Security_Module.dat" | Out-Null
 # WAZ-6PG72 (Dec 2026): OpenHardwareMonitor's WinRing0 loaded from a Temp\tmpXXXX.tmp file is not an antivirus killer.
-Set-Content "$env:TEMP\tmpWA26.tmp" 'dummy'
-& sc.exe create WinRing0_1_2_0 type= kernel start= demand binPath= "$env:TEMP\tmpWA26.tmp" | Out-Null
+Set-Content "$env:TEMP\tmpA926.tmp" 'dummy'
+& sc.exe create WinRing0_1_2_0 type= kernel start= demand binPath= "$env:TEMP\tmpA926.tmp" | Out-Null
 # A VHD Explorer unpacked from a ZIP that was opened directly.
 $vhdUnzip = "$env:TEMP\3f2bdc19-2690-456d-b323-37b01a256dc4_Waz Test Lure.zip.dc4"
 New-Item -ItemType Directory -Force -Path $vhdUnzip | Out-Null
