@@ -344,3 +344,54 @@ From opt-in reports sent by the tool (Windows event 7045 history, scheduled task
 - Lure disk image `WA-22NCC-123-112026.img`, unpacked by WPS Office to `%TEMP%\wpscompress\<guid>\<guid>\`. Defender name: `Trojan:Win32/Suschil!rfn` ("executes commands from an attacker"). No hash: Defender quarantined it before we saw it.
 - Defender switched off three ways: `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\DisableAntiSpyware=1`; `...\Real-Time Protection\` `DisableRealtimeMonitoring`, `DisableBehaviorMonitoring`, `DisableScanOnRealtimeEnable`, `DisableOnAccessProtection`, `DisableIOAVProtection` all `1`; Image File Execution Options `Debugger=systray.exe` on `MsMpEng.exe`, `SecurityHealthService.exe`, `SecurityHealthSystray.exe` (`sc start WinDefend` fails with error 577). Windows Security still showed "No action needed".
 - Same PC had the ManageEngine UEMS agent (installed 13 Nov 2026).
+
+## Opt-in reports, 24 Nov to 5 Dec 2026 (tool builds .111 to .126)
+From reports the tool sends only when the owner types Y (scan log, findings with SHA-256 and size, never the files). VirusTotal was used for hash lookups only, on 2026-12-05. Case write-up: [`docs/reports/2026-12-opt-in-reports.md`](docs/reports/2026-12-opt-in-reports.md).
+
+**Attacker servers found on victim PCs** (all now in `$C2Ips`, so the agent is removed even on an office PC):
+- `134.122.204.75`: ManageEngine agent server, server name `WIN-6ADT374O4C4`, next to an `C:\ProgramData\Office02a2` install kit (WAZ-WGKLK, v122). The same config held placeholder names `dummycomputer` / `dummydomain.csez.zohocorpin.com`, which are ManageEngine defaults and not attacker hosts.
+- `143.92.40.187`: IP-guard server (`OAgent.ini` `SIP`) on two office PCs, each installed minutes after the attacker's ManageEngine (WAZ-WXZB4 27 Nov, WAZ-JGJFE 1 Dec; v124).
+- `192.229.81.104`, `192.229.87.179`: IP-guard servers next to the attacker's ManageEngine (WAZ-AU7MZ Dec, WAZ-FHYGQ Nov; v126). Note: `192.229.81.105` and `192.229.87.219` were earlier left out as shared CDN space (see the Triage sweep above); these two were added because IP-guard on a victim PC reported to them.
+- `27.124.9.83`: IP-guard server, its service installed 3 minutes after the attacker's ManageEngine (WAZ-KS9AM, removed in Safe Mode by WAZ-6SK5B; v127).
+- `143.92.61.212:8817`: live connection from a sideloaded `Toolkit.exe` (WAZ-JKSY6). ManageEngine on the same PC talked to `156.234.7.51:8027`, the server already listed for the second November victim.
+
+**Indonesian finance lures with a sideload pair in `AppData\Local\<16 hex>`** (signed NetEase `webview_support.dll` beside a renamed program, all 385,232 bytes):
+| File | SHA-256 | VirusTotal |
+|---|---|---|
+| `Laporan_Rekonsiliasi_20261201.exe` (WAZ-YRTPG) | `9ee2beec85824cbd8c2ab3321a920f25dff4ca136fc79040b4fad1e366f43fef` | 0/68 |
+| `Ringkasan_Faktur_Pemasok_20261125.exe` (WAZ-ZH2GY) | `4eaaea27a076ba8f92880cc6c89b753509a073106c3965549757cada6816b01d` | 1/68 |
+| `Rekap_Mutasi_Akun_20261201.exe` (WAZ-CULP6) | `bf1894b58bb0decb80c5c3f9b0f45eef522c3bb3272b59f714a4ca2fb6d03076` | 0/68 |
+| `webview_support.dll` (125,608 bytes, YRTPG + CULP6) | `5188c5c0d2122ec5603a3fa33ed17f4c7a108244a00e105ea7f7dca397570f8e` | 4/69, malgent |
+| `webview_support.dll` (125,608 bytes, ZH2GY) | `ee07c101aa7cd1560ada1f6087a819c927f17eee9626c05bb3897dc17b15721b` | 1/69 |
+
+The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`: `UEMSAgent.msi` (genuine, listed above) and `UEMSAgent.mst` (20,480 bytes) `180195558475b32abedb88b3103c06ee464148809986b78de32d8fdba897c516` (VirusTotal 0/61).
+
+**Winos / ValleyRAT drops in symbol-named folders under `C:\Users\Public`** (a signed Evernote program renamed, loading a fake crash-report DLL):
+| File | SHA-256 | VirusTotal |
+|---|---|---|
+| `Com.Tencent.Advertisement.exe` = signed `EvernoteTray.exe` (WAZ-MP8U5) | `2e567f6c91793afefbaca37667d492b2795ced63efa53c2c917b174eb37aa296` | 0/69 |
+| `ENCRaSHRep.Dll` (5,245,440 bytes, WAZ-MP8U5) | `92a30dc558cf3f0bc5b6c050eb571e39ec6ddebdcbf46b79daaaef5e4bafeddd` | not on VT |
+| `WindowsFormsIntegration.PackageUI.exe` = signed `EvernoteTray.exe` (WAZ-GDJVM, in `Public\Libraries`) | `c1e522897c6c41c85921ce6ccbb4df857bd8504d1ccb70e887c1eda2e3f20535` | 0/69 |
+| `ENCRAShREP.Dll` (3,475,968 bytes, WAZ-GDJVM) | `e3f62efa21e5a7ec09702a191a09ca38d8cfb714ce9570e7562b7a26b831556e` | 38/65, valley |
+
+**Lure disk images opened straight from a ZIP** (Explorer unpack folder in Temp):
+| File | SHA-256 | VirusTotal |
+|---|---|---|
+| `20261127_0Q75S7R4XT6Y.img` (4,980,736 bytes, WAZ-JKSY6) | `97ea6c3a6f439fe828f61fa552705355adb36346cfb146402234fa318a2a5ab9` | not on VT |
+| `10-PUR-ORD-2026-91039_87A4A4C1.img` (7,012,352 bytes, WAZ-MP8U5) | `79c1a505ca511a79be93f08007581b04872c25d82a8a34b95db1e81cf44ae9cf` | not on VT |
+| `31-GBL-INV-539489_6C007A7D.vhd` (31,457,792 bytes, WAZ-GDJVM) | `2676473650428af27851a95cc0a2674de0a1ae7949f4d84d387cbaae26cff07c` | 0/60 |
+| `PDF_A9323_20261019110502.vhd` (8,389,120 bytes, WAZ-KS9AM) | `7f05d3995c6258d800577954f0b9bb56abe15ceaddeb18407a335ab0196ca836` | 1/60 |
+
+**Antivirus killers and the Toolkit sideload (WAZ-JKSY6, 27 Nov):**
+- Driver with no file extension, `C:\Windows\System32\drivers\41jf16aaaa` (68,448 bytes), service of the same name: `83dc55570a84dd66c771885549ba1b8480c4d35f42b1547ceebd80be0bd79f00`, VirusTotal 48/68, avkiller.
+- `AppData\Local\Toolkit\Toolkit.exe` (675,472 bytes, signed Tencent) `605b885d337ad4fe56bd13d90e6403f19e7a9e33d5f5e377f9ac1c3909449358` (1/68) loading `yyzybase.dll` (2,904,064 bytes) `c19f0a585ddf8db397ea52c32f95907d5f6ca789dc3cdc006b1f5eac0450da73` (37/68, avkiller). Started by task `\WindowsUpdateSync`, folder excluded in Defender. This is a different host program from the November `Toolkit.exe` (Gaggle Studios).
+- ManageEngine kit in `AppData\Local\Microsoft\Windows\Caches\zhuowei\`: `setup.bat` `91f784bf3dd83c0f5135ac1fd00a0fdd430720ebc57ec4c2eccb7875dbc8a90d`, `install.vbs` `0c5538e130d064cb180987cf6cb88fbed8468c94091cef1e718a170ab3b48fcd`, `SilentInstall.vbs` `43d68a732b32dfffcf11cf0eee7efb28bf5704180e07940d357a6ef9050b4ac3`.
+
+**Other settings the attacker changes, seen on these PCs:**
+- Windows Firewall set to block all outgoing connections on all three profiles (WAZ-JGJFE). Left behind after the malware was gone. Since v125 it is HIGH on an attacked PC and `-Fix` sets it back to the Windows default.
+- Chrome/Edge extension `kiaklihpegcnmckihkhfeielgkjmbabl` loaded unpacked from a random mixed-case folder `AppData\Local\AtvUzFrZevJtTrD` (WAZ-AU7MZ). Since v126 such a folder is HIGH and quarantined when other attack signs are found.
+- Defender told to ignore `regsvr32.exe` and `rundll32.exe` (WAZ-T9KLC).
+
+**False alarms fixed:**
+- 360 Total Security installer drivers in Temp (`360Box64_win10.sys`, `360FsFlt.sys`) flagged as renamed vulnerable drivers (WAZ-L9XTM). Fixed in v123.
+- OpenHardwareMonitor / LibreHardwareMonitor driver service `WinRing0_1_2_0` loaded from `Temp\tmp<hex>.tmp` flagged as a service from a data file (WAZ-6PG72). Fixed in v126.
