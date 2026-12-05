@@ -754,6 +754,10 @@ New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=B6297C1B' -Encoding ASCII
 $r25 = Scan "$env:TEMP\x25.json" -Owner Office
 Check (Has $r25 'Info' 'HIGH' '^IP-guard' '27\.124\.41\.182') 'IP-guard pointing at an attacker server is HIGH even on an office PC'
+# WAZ-KS9AM (Dec 2026): 53097C1B = 27.124.9.83, its own /24, so only the C2 list can match it.
+Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=53097C1B' -Encoding ASCII
+$r25k = Scan "$env:TEMP\x25k.json" -Owner Office
+Check (Has $r25k 'Info' 'HIGH' '^IP-guard' '27\.124\.9\.83') 'IP-guard server 27.124.9.83 (WAZ-KS9AM) is HIGH even on an office PC'
 # 134.122.155.190 is not on the list but sits next to attacker servers .135/.148/.183/.188.
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=BE9B7A86' -Encoding ASCII
 $r25b = Scan "$env:TEMP\x25b.json" -Owner Office
