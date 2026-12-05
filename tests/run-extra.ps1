@@ -986,6 +986,9 @@ Set-Content -LiteralPath "$oem\XRSBackupData\configBackup" -Value $rcOrig -NoNew
 $cpDir = Join-Path $dl 'Penyata Akaun_2026_D2871820980_2026-10-13'
 New-Item -ItemType Directory -Force -Path $cpDir | Out-Null
 [IO.File]::WriteAllText((Join-Path $cpDir 'tedutil.dll'), 'dummy'); [IO.File]::WriteAllText((Join-Path $cpDir 'Setup.exe'), 'dummy')
+$vsDir = Join-Path $dl 'skyweq1203_14ca_1967'
+New-Item -ItemType Directory -Force -Path $vsDir | Out-Null
+[IO.File]::WriteAllText((Join-Path $vsDir 'VSPMSG.DLL'), 'dummy'); [IO.File]::WriteAllText((Join-Path $vsDir 'SKYWEQ12.EXE'), 'dummy')
 $jp = ([string][char]0x6240 + [char]0x5F97 + [char]0x7A0E + [char]0x306E + [char]0x7D0D + [char]0x7A0E + [char]0x901A + [char]0x77E5 + [char]0x66F8 + '4.zip')
 $tkNames = @('Penyata Akaun_2026_D2871820980_2026-10-13.zip', 'Notis_Penalti_S112_LHDN_D1243125560_2026.zip', 'Notis_CP14_TT2025_C8658265270.zip',
              'SENARAI DOKUMEN5.zip', 'MyInvois_e-Invoice_INV77194_LHDN_Validated.zip', 'e-Invoice_INV16697_Tenaga_Systems_Sdn_Bhd_Validated_2026-10-26.zip', $jp)
@@ -1000,6 +1003,8 @@ Check (Has $r25 'Task' 'HIGH' 'ovd_1a2b3c4d$') 'Overlord scheduled task is HIGH'
 if ($wmiOk) { Check (Has $r25 'Wmi' 'HIGH' 'ovd_c1a2b3c4d$') 'Overlord WMI consumer is HIGH' }
 Check (Has $r25 'WinRE' 'HIGH' 'Recovery\\OEM$') 'Overlord WinRE reset hook is HIGH'
 Check (Has $r25 'File' 'HIGH' 'D2871820980_2026-10-13\\tedutil\.dll$') 'fake tedutil.dll beside a program is HIGH'
+Check (Has $r25 'File' 'HIGH' 'skyweq1203_14ca_1967\\VSPMSG\.DLL$' 'VSPMsg') 'unsigned VSPMsg.dll outside Program Files is HIGH (ISO lure, Dec 2026)'
+Remove-Item -LiteralPath $vsDir -Recurse -Force -ErrorAction SilentlyContinue
 foreach ($n in $tkNames) { Check (Has $r25 'File' 'HIGH' ([regex]::Escape($n) + '$') 'lure') "TankRAT lure name is HIGH: $n" }
 Check (-not ($r25.All | Where-Object { $_.Kind -eq 'Process' -and $_.Target -match 'RuntimeBroker' })) 'real RuntimeBroker (started with -Embedding) is not flagged'
 $r26 = Scan "$env:TEMP\x26.json" -Fix

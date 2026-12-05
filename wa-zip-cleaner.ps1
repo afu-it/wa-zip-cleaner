@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.05.127'
+$Version = '2026.12.05.128'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -351,6 +351,9 @@ $KnownBad += @(
   # Victim PC (Nov 2026), Get-FileHash only (size not known): matched by file name instead of size.
   @{ Sha = '67731346556f1e8921d0be0f346315298c5d683160a5d7cd906e02cc276e108e'; Size = 0; File = 'unityplayer.dll'; Name = 'Fake unityplayer.dll sideloaded by a signed Toolkit.exe (victim PC, Nov 2026)' }
   @{ Sha = '9af5d2aa96fae12f4e374523c02f0579002c63964b0114d2cc79782e9412b33f'; Size = 0; File = 'UX64'; Name = 'UX64 payload beside the fake unityplayer.dll (victim PC, Nov 2026)' }
+  # Member lab report (CATAPHRACT, 4 Dec 2026): ISO with a signed Microsoft program + fake VSPMsg.dll that pulls a RAT from a Polygon contract.
+  @{ Sha = 'eaac7b39fbf3bc97a90fc487a4d0039a6b24153defe350908e37110a167d5cde'; Size = 446464; Name = 'Lure ISO skyweq1203_14ca_1967.iso (VSPMsg.dll sideload, Dec 2026)' }
+  @{ Sha = '8e44875c651a823a2b95204901a1c2e01a138a2a29f03226c1fe2d47a68dbaef'; Size = 17920; Name = 'Fake VSPMsg.dll loader (blockchain RAT download, Dec 2026)' }
 )
 $AbusedLegit = @(
   @{ Sha = '1c5129b4d63f2d5252b5b02a0a7d655dac3b6eac23dd4ed92b4dd55f243387ff'; Size = 18248;   Name = 'ardrv.sys (OPSWAT, abused as AV killer)'; Vendor = 'OPSWAT' }
@@ -373,6 +376,7 @@ $AbusedLegit = @(
   @{ Sha = '1688fe4698c45680851f5d90aff71fffdccb19c1b283a8c10cbc729c8efca7d8'; Size = 227688;  Name = 'Microsoft topoedit.exe renamed as a document (tedutil.dll sideload host, TankRAT)'; Vendor = 'Windows Kits' }
   @{ Sha = 'e0ee8df47283ea4b1db8662dc7409b9069753de14754258b761c40b4e0cb19c2'; Size = 5798000; Name = 'Glorylogic True Burner renamed as a document (badata_x64.dll sideload host, TankRAT)'; Vendor = 'True Burner' }
   @{ Sha = '86cc4d3f1c4aaeb8f1d94087161f17f20abb136c5e653f6f2349f32c2f0a5e92'; Size = 2812400; Name = 'Microsoft Edge notification_helper.exe renamed as a document (dbghelp.dll sideload host, TBK lure)'; Vendor = 'Microsoft\Edge' }
+  @{ Sha = 'a150614db8802e3700db945c42f7e9c2fb03cfdcbea7854b0b072a2e35a11b77'; Size = 375880;  Name = 'Microsoft VSPerfCmdUI.dll renamed SKYWEQ12.EXE (VSPMsg.dll sideload host, Dec 2026; VirusTotal 0/69)'; Vendor = 'Microsoft Visual Studio' }
   @{ Sha = '92f68fc7f6d0f544a750bf67b4903d1a4062d1372b7f98ab5c2f698eb61359bb'; Size = 33297920; Name = 'UEMSAgent.msi 6.0.3 dropped by the WhatsApp lures (MyCERT MA-1491)'; Vendor = 'ManageEngine' }
 )
 # Test hook: extra IOCs from a JSON file, so CI can exercise hash matching without real malware.
@@ -419,10 +423,11 @@ $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attack
             '134.122.204.75',  # WAZ-WGKLK (Nov 2026): ManageEngine agent server (DCAgent config, host WIN-6ADT374O4C4) next to the Office02a2 install kit
             '143.92.40.187',  # IP-guard server (OAgent.ini SIP) on two office PCs, each installed next to the attacker's ManageEngine (WAZ-WXZB4 Nov 27, WAZ-JGJFE Dec 1 2026)
             '192.229.81.104', '192.229.87.179',  # IP-guard servers (OAgent.ini SIP) next to the attacker's ManageEngine (WAZ-AU7MZ Dec 2026, WAZ-FHYGQ Nov 2026)
-            '27.124.9.83')  # IP-guard server (OAgent.ini SIP), installed 3 min after the attacker's ManageEngine (WAZ-KS9AM / WAZ-6SK5B Dec 2026)
+            '27.124.9.83',  # IP-guard server (OAgent.ini SIP), installed 3 min after the attacker's ManageEngine (WAZ-KS9AM / WAZ-6SK5B Dec 2026)
+            '8.219.59.146', '8.217.110.143', '47.243.159.21', '47.76.62.247')  # Alibaba Cloud hosts of the VSPMsg.dll ISO RAT domains (member lab report, Dec 2026)
 # Added Oct 2026: Triage/ThreatFox ValleyRAT (Malaysian lures), Netresec Ping32 (143.92.37.168), Kaspersky QN Wallpaper,
 # Sekoia (Malaysia), Elastic TCLBANKER, and Chinese reports (ThreatBook, Huorong, QiAnXin).
-$C2Domains = '(?i)(^|\.)(fetish-friends\.com|3mkorealtd\.com|sudsmama\.com|woopami\.com|ilptour\.com|petitechanson\.com|doublemobile\.com|mcagov\.cc|roldco\.com|kcii2\.com|haijing88\.com|ggwk\.cc|yuxuanow\.top|itdd\.club|xzghjec\.com|gov-a\.(work|fit|club)|gvo-b\.club|gov-c\.club|govk\.club|swjc2025bjkb\.cn|2025swmm\.cn|zapgrande\.com|sorvetenopo(a)?te\.com|sorvetenoopote\.com|sorvetenopotel\.com|etenopote\.com|expa(h)?nsiveuser\.com|expansivebot\.com|imobiliariaricardoparanhos\.com|casadecampoamazonas\.com|bravexolutions\.com|adoblesecuryt\.com|saogeraldoshoping\.com|baskwms\.top|msopsa\.top|shoppes\.help|shaaslong\.one|baoxis\.cc|kammwv\.cc|azuheq\.s3\.ap-southeast-1\.amazonaws\.com|d156sk07toobyl\.cloudfront\.net|neescil\.top|velthora\.top|sinjiabo-1398259625\.cos\.ap-singapore\.myqcloud\.com|(bafauac|9ding)\.s3\.ap-southeast-1\.amazonaws\.com|(baolongwes|sdcwww)\.oss-ap-southeast-1\.aliyuncs\.com|(baoyuw2s|hksha3|sjdkjj23|xijkwm2|yifubafu)\.s3\.ap-southeast-1\.amazonaws\.com|(caiwuascw|facaia)\.s3\.us-east-005\.backblazeb2\.com|khltt1\.club|lsf168\.club|pxxjbh\.club|liyunee\.top|articio\.top|kyur7oz\.top|uykb10\.club|gntr30\.club|kufp16\.club|txpfproxy\.vip|jksdjkjs\.cc|shougong9\.com|thinnected\.com|tax(cerf|low|gg|zz|yy)\.top|fadaoxiao\.s3\.us-west-004\.backblazeb2\.com|xqwmwru\.top|360sdgg\.com|ef971a42\.workers\.dev|mxtestacionamentos\.com|uuuucome\.com|laosjdhd\.cn|xxxjjj250711\.com|twsww\.xin|cn-hk-oss-vip\.com|fafadownload\.com|haccrt\.top|mwkwnnn\.click|cakkaao\.com|tttkkkssww\.com|devin-us\.com|devin-hk\.shop|hasil-?gov-my\.shop|hasilgov-my\.my\.id|mida\.cam|midaoity\.my|mhftee\.my\.id|wwcvda\.my\.id|satgob-mx\.shop|mjdou\.vip)$'
+$C2Domains = '(?i)(^|\.)(fetish-friends\.com|3mkorealtd\.com|sudsmama\.com|woopami\.com|ilptour\.com|petitechanson\.com|doublemobile\.com|mcagov\.cc|roldco\.com|kcii2\.com|haijing88\.com|ggwk\.cc|yuxuanow\.top|itdd\.club|xzghjec\.com|gov-a\.(work|fit|club)|gvo-b\.club|gov-c\.club|govk\.club|swjc2025bjkb\.cn|2025swmm\.cn|zapgrande\.com|sorvetenopo(a)?te\.com|sorvetenoopote\.com|sorvetenopotel\.com|etenopote\.com|expa(h)?nsiveuser\.com|expansivebot\.com|imobiliariaricardoparanhos\.com|casadecampoamazonas\.com|bravexolutions\.com|adoblesecuryt\.com|saogeraldoshoping\.com|baskwms\.top|msopsa\.top|shoppes\.help|shaaslong\.one|baoxis\.cc|kammwv\.cc|azuheq\.s3\.ap-southeast-1\.amazonaws\.com|d156sk07toobyl\.cloudfront\.net|neescil\.top|velthora\.top|sinjiabo-1398259625\.cos\.ap-singapore\.myqcloud\.com|(bafauac|9ding)\.s3\.ap-southeast-1\.amazonaws\.com|(baolongwes|sdcwww)\.oss-ap-southeast-1\.aliyuncs\.com|(baoyuw2s|hksha3|sjdkjj23|xijkwm2|yifubafu)\.s3\.ap-southeast-1\.amazonaws\.com|(caiwuascw|facaia)\.s3\.us-east-005\.backblazeb2\.com|khltt1\.club|lsf168\.club|pxxjbh\.club|liyunee\.top|articio\.top|kyur7oz\.top|uykb10\.club|gntr30\.club|kufp16\.club|txpfproxy\.vip|jksdjkjs\.cc|shougong9\.com|thinnected\.com|tax(cerf|low|gg|zz|yy)\.top|fadaoxiao\.s3\.us-west-004\.backblazeb2\.com|xqwmwru\.top|360sdgg\.com|ef971a42\.workers\.dev|mxtestacionamentos\.com|uuuucome\.com|laosjdhd\.cn|xxxjjj250711\.com|twsww\.xin|cn-hk-oss-vip\.com|fafadownload\.com|haccrt\.top|mwkwnnn\.click|cakkaao\.com|tttkkkssww\.com|devin-us\.com|devin-hk\.shop|hasil-?gov-my\.shop|hasilgov-my\.my\.id|mida\.cam|midaoity\.my|mhftee\.my\.id|wwcvda\.my\.id|satgob-mx\.shop|mjdou\.vip|claudezhinan\.com|aitoolplanet\.net|appfenxiang\.com|jiazhuangquan\.com|qishipm\.com)$'
 # Silver Fox fake-document programs (Kaspersky, Apr 2026: Statement of Account / GST / tax lures).
 $ExeLureRegex = '(?i)^(Statement|Tax-\d{8,}|Review the file|BillReceipt|statement verify ?|Click File|GST ?Suvidha|Related material|MCA-Ministry|RemoteInstaller_[\d_]+_\w+|Open_to_view|TaxFiling|Notice from Tax Depart\w*)\.exe$'
 if ($env:WAZIP_TEST_C2) { $C2Ips += $env:WAZIP_TEST_C2 }
@@ -1157,6 +1162,9 @@ function Scan-Processes {
       if ($m.ModuleName -match '(?i)^(libvlc|arphaDump|CRClient)\.dll$' -and $m.FileName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)\\' -and $proc.ProcessName -notmatch '(?i)^vlc$') {
         Add-Finding 'Process' 'HIGH' "$($proc.ProcessName) (PID $($proc.Id))" "Renamed program running $($m.ModuleName) from $($m.FileName) (DLL sideloading, MyCERT MA-1493)" @{ Pid = $proc.Id; Path = $proc.Path }
       }
+      if ($m.ModuleName -ieq 'VSPMsg.dll' -and $m.FileName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)\\') {
+        Add-Finding 'Process' 'HIGH' "$($proc.ProcessName) (PID $($proc.Id))" "Renamed Microsoft program running fake VSPMsg.dll from $($m.FileName) (ISO lure, Dec 2026)" @{ Pid = $proc.Id; Path = $proc.Path }
+      }
       if ($m.ModuleName -match '(?i)^(tedutil|badata_x64)\.dll$' -and $m.FileName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)\\') {
         Add-Finding 'Process' 'HIGH' "$($proc.ProcessName) (PID $($proc.Id))" "Renamed program running fake $($m.ModuleName) from $($m.FileName) (TankRAT LHDN lure)" @{ Pid = $proc.Id; Path = $proc.Path }
       }
@@ -1716,6 +1724,10 @@ function Scan-Files {
           Add-Finding 'File' 'HIGH' $f.FullName 'Fake unityplayer.dll / UX64 payload loaded by a signed program renamed Toolkit.exe (DLL sideloading, victim PC Nov 2026).'; return }
         if ($f.FullName -match $OverlordRegex) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Overlord / TankRAT remote-control trojan file (hidden thumbcache_, DeviceSync or Overlord folder).'; return }
+        # ISO lure (member lab report, Dec 2026): real VSPMsg.dll only ships with Visual Studio under Program Files.
+        if ($f.Name -ieq 'VSPMsg.dll' -and $f.DirectoryName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)(\\|$)' -and
+            (Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Status -ne 'Valid') {
+          Add-Finding 'File' 'HIGH' $f.FullName 'Fake VSPMsg.dll beside a renamed Microsoft program (ISO lure that downloads a remote-control trojan, Dec 2026).'; return }
         if ($f.Name -match '(?i)^(tedutil|badata_x64)\.dll$' -and $f.DirectoryName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)(\\|$)') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Fake tedutil.dll / badata_x64.dll beside a signed program renamed as a document (TankRAT LHDN lure).'; return }
         if ($f.Name -ieq 'event.dll' -and $f.FullName -match '(?i)^[a-z]:\\Users\\' -and
