@@ -528,7 +528,7 @@ $env:WAZIP_TEST_PCA = $pcaTest; $env:WAZIP_TEST_PREFETCH = $pfTest
 # A new exclusion after the last clean-up shows up in Defender's history (event 5007).
 $histStart = Get-Date
 $histOk = $false
-try { Add-MpPreference -ExclusionPath 'C:\Users\Public\WazHistTest' -ErrorAction Stop; $histOk = $true } catch { }
+try { Add-MpPreference -ExclusionPath 'C:\Users\Public\WazHistTest', 'C:\Windows\System32\SECOHook.dll' -ErrorAction Stop; $histOk = $true } catch { }
 Start-Sleep 3
 
 $r8 = Scan "$env:TEMP\x8.json"
@@ -538,7 +538,8 @@ Check (Has $r8 'Info' 'WARN' 'Malware program ran: C:\\ProgramData\\MicroPoint\\
 Check (-not (Has $r8 'Info' 'WARN' 'notepad')) 'ordinary programs in the launch list are ignored'
 Check (Has $r8 'Info' 'WARN' 'Malware program ran: TAXFILING\.EXE$' 'Prefetch') 'Prefetch entry for TaxFiling.exe is WARN'
 $has5007 = $histOk -and [bool](Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 5007; StartTime = $histStart } -MaxEvents 1 -ErrorAction SilentlyContinue)
-if ($has5007) { Check (Has $r8 'Info' 'WARN' 'Defender exclusion added: C:\\Users\\Public\\WazHistTest') 'exclusion added after the last clean-up is listed from Defender history' }
+if ($has5007) { Check (Has $r8 'Info' 'WARN' 'Defender exclusion added: C:\\Users\\Public\\WazHistTest') 'exclusion added after the last clean-up is listed from Defender history'
+  Check (Has $r8 'Info' 'WARN' 'Defender exclusion added: C:\\Windows\\System32\\SECOHook\.dll$' 'activation crack') 'KMS crack exclusion SECOHook.dll is labelled as a crack (WAZ-44UGA)' }
 else { Write-Host 'SKIP Defender history: no 5007 event on this runner' -ForegroundColor Yellow }
 $scanLog = Get-ChildItem $q -Filter 'scan-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1
 Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Rekod Windows tunjuk program malware' -Quiet)) 'ran-program warning explained in plain Malay'
@@ -551,7 +552,7 @@ Check (-not (Has $r10 'Info' 'WARN' 'Malware program ran')) 'history before the 
 Remove-Item -LiteralPath $waZip, $pcaTest -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $pfTest -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:\WAZIP_TEST_PCA, Env:\WAZIP_TEST_PREFETCH
-if ($histOk) { Remove-MpPreference -ExclusionPath 'C:\Users\Public\WazHistTest' -ErrorAction SilentlyContinue }
+if ($histOk) { Remove-MpPreference -ExclusionPath 'C:\Users\Public\WazHistTest', 'C:\Windows\System32\SECOHook.dll' -ErrorAction SilentlyContinue }
 
 Write-Host '=== Mounted .img lure (opens as a DVD drive) ===' -ForegroundColor Cyan
 # Build a tiny ISO-format image with Windows' own IMAPI2 and give it a lure name ending in .img.

@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.07.129'
+$Version = '2026.12.07.130'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -411,6 +411,9 @@ function Test-ExclProcBad([string]$v) {
   $l = Split-Path $v -Leaf
   [bool]($l -match $ExclProcRegex -or $l -match $ExclProcBadRegex -or $v -match $PersistRegex)
 }
+# Antivirus exclusions made by a Windows/Office activation crack, not the WhatsApp malware. SECOHook.dll: KMS activator
+# hook in System32, re-added by its \AutoKMS task (WAZ-BAQKX / WAZ-44UGA, Dec 2026).
+$CrackRx = '(?i)KMS|SppExtComObj|SECOHook|AAct|Re-?Loader|Microsoft Toolkit|HWID|activat'
 # Known attacker servers (C2). A process talking to one of these is the malware.
 # Kaspersky (Apr 2026): ValleyRAT and ABCDoor servers from the Silver Fox tax campaign.
 $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attacker's ManageEngine (WAZ-4DX9C report, Nov 2026)
@@ -634,6 +637,7 @@ $WarnHelp = @(
   ,@('Defender detected', 'Windows Defender pernah jumpa virus di PC ni dalam 30 hari lepas.', 'Kalau nama virus tu ada ValleyRAT, Winos, Rozena atau Trojan: anggap PC pernah dijangkiti. Jalankan tool ni dan taip Y, kemudian tukar kata laluan guna telefon.')
   ,@('Windows Event Log service is off', 'Servis Windows Event Log (rekod sejarah Windows) mati. Malware matikan dia untuk sorok jejak.', 'Taip Y bila tool tanya: tool akan hidupkan semula. Kalau masih mati, hantar screenshot kepada orang yang bantu anda.')
   ,@('real-time protection was turned off', 'Perlindungan antivirus pernah dimatikan. Malware buat ni sebelum pasang dirinya.', 'Pastikan dia hidup semula: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On. Lepas tu buat Full scan.')
+  ,@('Windows activation crack \(KMS\)', 'Pengecualian ni dibuat oleh alat crack aktivasi Windows (KMS), bukan penggodam WhatsApp. Tugas crack tu (contoh \AutoKMS) letak balik setiap kali dia jalan.', 'Paling selamat: buang alat crack tu (padam tugas AutoKMS dan folder C:\Windows\AutoKMS), buang pengecualian, dan guna lesen Windows yang sah.')
   ,@('Defender exclusion added', 'Ada program suruh antivirus abaikan folder atau program ni. Malware buat ni supaya dia tak diperiksa.', 'Kalau bukan anda yang tambah: Windows Security > Virus & threat protection > Manage settings > Exclusions > Remove. Tool ni dah buang yang dia kenal sebagai jahat.')
   ,@('Ping32', 'Program kawalan jauh Ping32. Penggodam kempen VBS WhatsApp pasang dia untuk kawal dan intai PC anda.', 'Taip Y: tool akan buang dia, pada semua PC. Kalau office memang guna Ping32, minta IT pasang semula.')
   ,@('Firewall blocks', 'Firewall disuruh sekat semua sambungan keluar. Malware buat ni supaya antivirus tak dapat update atau hantar amaran, tapi benarkan dirinya sendiri.', 'Kalau bukan anda atau IT yang tetapkan: Windows Security > Firewall & network protection > Restore firewalls to default > Restore.')
@@ -1632,7 +1636,9 @@ function Scan-DefenderHistory {
       $defPaths += ,@($t, $d['Path'])
     } elseif ($r.Id -eq 5001) { $rtp += $when }
     elseif ($r.Id -eq 5007 -and -not $d['Old Value'] -and $d['New Value'] -match '(?i)\\Exclusions\\(Paths|Processes|Extensions)\\(.+?) = ') {
-      Add-Finding 'Info' 'WARN' "Defender exclusion added: $($Matches[2])" "Added on $when. If it is no longer in the exclusion list, it was removed since."
+      $ex = $Matches[2]  # read before the -match below replaces $Matches
+      $why = if ($ex -match $CrackRx) { ' Made by a Windows activation crack (KMS), not by the WhatsApp malware; its task puts it back each time it runs.' } else { '' }
+      Add-Finding 'Info' 'WARN' "Defender exclusion added: $ex" "Added on $when. If it is no longer in the exclusion list, it was removed since.$why"
     }
   }
   foreach ($t in $det.Keys) {
@@ -3819,8 +3825,7 @@ if ($infected.Count) {
   # Only real exclusions: a plain 'Defender detected' finding means Defender did see it (WAZ-CD9VY, Nov 2026).
   $exclF = @($Findings | Where-Object { $_.Kind -eq 'DefExcl' -or $_.Detail -match 'told to ignore' -or $_.Target -match '^Defender exclusion added' })
   # Exclusions made by a Windows/Office crack are not the malware's doing (WAZ-EZJDZ, Nov 2026: only KMSAuto ones).
-  $crackRx = '(?i)KMS|SppExtComObj|AAct|Re-?Loader|Microsoft Toolkit|HWID|activat'
-  if ($exclF.Count -and -not @($exclF | Where-Object { "$($_.Target)" -notmatch $crackRx }).Count) {
+  if ($exclF.Count -and -not @($exclF | Where-Object { "$($_.Target)" -notmatch $CrackRx }).Count) {
     Say 'Pengecualian antivirus ni dibuat oleh alat crack Windows/Office (contoh KMSAuto), bukan malware ZIP WhatsApp. Alat crack selalu bawa virus, jadi lebih selamat buang pengecualian tu dan guna Windows/Office yang sah.' `
         'These antivirus exclusions were made by a Windows/Office crack tool (for example KMSAuto), not by the WhatsApp ZIP malware. Cracks often carry malware, so it is safer to remove the exclusions and use genuine Windows/Office.' Yellow
   } elseif ($exclF.Count) {
