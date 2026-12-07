@@ -188,7 +188,7 @@ Host indicators seen in the sandbox runs:
 - C2: `khltt1.club`, `lsf168.club`, `pxxjbh.club`, `liyunee.top`, `articio.top`, `kyur7oz.top`, `uykb10.club`, `gntr30.club`, `kufp16.club`, `txpfproxy.vip`, `jksdjkjs.cc`, `shougong9.com`, `thinnected.com`, `tax{cerf,low,gg,zz,yy}.top` (ThreatFox); IPs `202.61.85.151`, `202.61.85.179`, `202.61.85.173`, `202.61.85.47`, `87.84.204.93`, `156.251.11.79`, `137.220.152.244`, `154.213.180.91`, `137.220.153.147`, `202.146.222.95`, `202.61.157.33`, `202.61.160.183`, `101.33.117.120`, `143.109.37.187`, `47.243.109.132`, `204.194.50.231`.
 
 Other reports:
-- Netresec (25 Jun 2026), Ping32 variant of the WhatsApp VBS campaign: `NSecRTS.exe`, `ManagementTool.exe`, `CoreShield.msi`, C2 `143.92.37.168`, payload host `fadaoxiao.s3.us-west-004.backblazeb2.com`. Treated like ManageEngine: removed on a personal PC.
+- Netresec (25 Jun 2026), Ping32 variant of the WhatsApp VBS campaign: `NSecRTS.exe`, `ManagementTool.exe`, `CoreShield.msi`, C2 `143.92.37.168`, payload host `fadaoxiao.s3.us-west-004.backblazeb2.com`. Removed on a personal PC; since v129 (WAZ-BAQKX, Dec 2026) removed on every PC, like UltraViewer.
 - Kaspersky (31 Aug 2026), QN Wallpaper ValleyRAT: `C:\Program Files\QNWallpaper\`, C2 `103.45.66.18`, `192.253.225.173`.
 - Sekoia (24 Mar 2026, Malaysia): `C:\WhatsAppBackup\WhatsAppData.zip`, `%TEMP%\whatsapp_backup.lock`, `C:\Users\Public\Download\bb.jpg`, `xqwmwru.top` / `154.201.87.124`, `9010.360sdgg.com`, SyncFuture RMM `<ipv4>ClientSetup.exe`.
 - C1BAS: `ExceptCatch.dll`, `C:\ProgramData\TailScale\`.
@@ -353,6 +353,8 @@ From reports the tool sends only when the owner types Y (scan log, findings with
 - `143.92.40.187`: IP-guard server (`OAgent.ini` `SIP`) on two office PCs, each installed minutes after the attacker's ManageEngine (WAZ-WXZB4 27 Nov, WAZ-JGJFE 1 Dec; v124).
 - `192.229.81.104`, `192.229.87.179`: IP-guard servers next to the attacker's ManageEngine (WAZ-AU7MZ Dec, WAZ-FHYGQ Nov; v126). Note: `192.229.81.105` and `192.229.87.219` were earlier left out as shared CDN space (see the Triage sweep above); these two were added because IP-guard on a victim PC reported to them.
 - `27.124.9.83`: IP-guard server, its service installed 3 minutes after the attacker's ManageEngine (WAZ-KS9AM, removed in Safe Mode by WAZ-6SK5B; v127).
+- `103.112.97.81`: IP-guard server on a PC with the attacker's ManageEngine (installed 2026-06-13, server `202.61.160.203`) and Ping32 (WAZ-BAQKX, v129).
+- Stealer kit in `C:\Windows\System32\config\systemprofile\AppData\Roaming\Microsoft\Windows\System\` (Run value `WindowsUpdate`, Defender path exclusion, first seen by Defender 2026-10-18 as `Trojan:Win32/Commando.A!ml`), WAZ-BAQKX, v129: `svchost.exe` `f01a727e7cc16032cb7c885da51905b3f49daf998eb69d760b7c4206ceaf282d`, `client.exe` `b617a7a0b6727bd5d4d665fc7764066224d12847c65d350611536f5777688b41`, `clipper.exe` `1640ca2f4e37498b4848274f34332bcbe3cab91ede6fb5fe668b63055e654855`, `keylogger.exe` `042ad9e02428b52bfb57c0785f0f83c3df093e22353f29b88291c86e97f043b2`.
 - `143.92.61.212:8817`: live connection from a sideloaded `Toolkit.exe` (WAZ-JKSY6). ManageEngine on the same PC talked to `156.234.7.51:8027`, the server already listed for the second November victim.
 
 **Indonesian finance lures with a sideload pair in `AppData\Local\<16 hex>`** (signed NetEase `webview_support.dll` beside a renamed program, all 385,232 bytes):

@@ -110,3 +110,8 @@ sha256,2676473650428af27851a95cc0a2674de0a1ae7949f4d84d387cbaae26cff07c,Lure VHD
 sha256,7f05d3995c6258d800577954f0b9bb56abe15ceaddeb18407a335ab0196ca836,Lure VHD PDF_A9323_20261019110502.vhd (WAZ-KS9AM Dec 2026; VirusTotal 1/60)
 sha256,83dc55570a84dd66c771885549ba1b8480c4d35f42b1547ceebd80be0bd79f00,Antivirus-killer driver System32\drivers\41jf16aaaa with no extension (WAZ-JKSY6 Nov 2026; VirusTotal 48/68)
 sha256,c19f0a585ddf8db397ea52c32f95907d5f6ca789dc3cdc006b1f5eac0450da73,yyzybase.dll loaded by a signed Toolkit.exe in AppData\Local\Toolkit (WAZ-JKSY6 Nov 2026; VirusTotal 37/68)
+ip,103.112.97.81,IP-guard server next to the attacker's ManageEngine and Ping32 (WAZ-BAQKX Dec 2026)
+sha256,f01a727e7cc16032cb7c885da51905b3f49daf998eb69d760b7c4206ceaf282d,Stealer loader svchost.exe in systemprofile\AppData\Roaming\Microsoft\Windows\System (WAZ-BAQKX Dec 2026)
+sha256,b617a7a0b6727bd5d4d665fc7764066224d12847c65d350611536f5777688b41,Stealer client.exe in the same folder (WAZ-BAQKX Dec 2026)
+sha256,1640ca2f4e37498b4848274f34332bcbe3cab91ede6fb5fe668b63055e654855,Clipboard stealer clipper.exe in the same folder (WAZ-BAQKX Dec 2026)
+sha256,042ad9e02428b52bfb57c0785f0f83c3df093e22353f29b88291c86e97f043b2,Keylogger keylogger.exe in the same folder (WAZ-BAQKX Dec 2026)

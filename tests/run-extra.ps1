@@ -482,7 +482,7 @@ if ($rootOk) { Check (Has $r6 'DefExcl' 'HIGH' '^Path\|F:\\$' 'whole') 'Defender
 Check (Has $r6 'Info' 'HIGH' 'Firewall blocks all outgoing connections \(Domain\)' 'Set by the attacker') 'firewall blocking all outgoing is HIGH on a PC with malware'
 Check (Has $r6 'File' 'HIGH' 'Downloads\\INVOIS\.vhd\.zip$') 'double-extension lure INVOIS.vhd.zip is HIGH'
 Check (Has $r6 'Service' 'HIGH' '^EmbeddedDriverService$') 'driver service loaded from Temp is HIGH'
-Check (Has $r6 'Service' 'WARN' '^WazPing32Test$' 'Ping32') 'Ping32 service is WARN when owner unknown'
+Check (Has $r6 'Service' 'HIGH' '^WazPing32Test$' 'Ping32') 'Ping32 service is HIGH on every PC (v129, WAZ-BAQKX)'
 $scanLog = Get-ChildItem $q -Filter 'scan-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1
 Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Program kawalan jauh Ping32' -Quiet)) 'Ping32 warning explained in plain Malay'
 
@@ -498,6 +498,13 @@ Check (-not (Test-Path "$dl\INVOIS.vhd.zip")) 'INVOIS.vhd.zip quarantined'
 Check (-not (Test-Path 'C:\Windows\Temp\EmbeddedDriverService.sys')) 'Temp driver file quarantined'
 & sc.exe query WazPing32Test | Out-Null; Check ($LASTEXITCODE -ne 0) 'Ping32 service deleted'
 Check (-not (Test-Path $p32)) 'Ping32 folder quarantined'
+# WAZ-BAQKX (Dec 2026): service gone but the locked NSEC folder stayed; it must still be found on its own.
+$nsec = Join-Path ${env:CommonProgramFiles(x86)} 'NSEC'
+New-Item -ItemType Directory -Force -Path "$nsec\x64" | Out-Null
+Set-Content "$nsec\x64\NSecRTS.exe" 'dummy'
+$r7b = Scan "$env:TEMP\x7b.json" -Fix -Owner Office
+Check (Has $r7b 'File' 'HIGH' 'Common Files\\NSEC$' 'Ping32') 'leftover Ping32 NSEC folder is HIGH even on an office PC'
+Check (-not (Test-Path $nsec)) 'leftover Ping32 NSEC folder quarantined'
 Check ([string](Get-NetFirewallProfile -Profile Domain).DefaultOutboundAction -ne 'Block') 'firewall set by the attacker allows outgoing again'
 Set-NetFirewallProfile -Profile Domain -DefaultOutboundAction $fwOld
 }
@@ -758,6 +765,10 @@ Check (Has $r25 'Info' 'HIGH' '^IP-guard' '27\.124\.41\.182') 'IP-guard pointing
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=53097C1B' -Encoding ASCII
 $r25k = Scan "$env:TEMP\x25k.json" -Owner Office
 Check (Has $r25k 'Info' 'HIGH' '^IP-guard' '27\.124\.9\.83') 'IP-guard server 27.124.9.83 (WAZ-KS9AM) is HIGH even on an office PC'
+# WAZ-BAQKX (Dec 2026): 51617067 = 103.112.97.81.
+Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=51617067' -Encoding ASCII
+$r25q = Scan "$env:TEMP\x25q.json" -Owner Office
+Check (Has $r25q 'Info' 'HIGH' '^IP-guard' '103\.112\.97\.81') 'IP-guard server 103.112.97.81 (WAZ-BAQKX) is HIGH even on an office PC'
 # 134.122.155.190 is not on the list but sits next to attacker servers .135/.148/.183/.188.
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=BE9B7A86' -Encoding ASCII
 $r25b = Scan "$env:TEMP\x25b.json" -Owner Office

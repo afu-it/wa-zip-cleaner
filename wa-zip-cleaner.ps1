@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.05.128'
+$Version = '2026.12.07.129'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -112,6 +112,11 @@ $KnownBad = @(
   @{ Sha = '3fb74a2ca0526e34eafa9060f4a548d6c60b79966f4ff9facf47098a3a0391e3'; Size = 6899; Name = 'WhatsApp VBS stage 2 spsx.vbs' }
   @{ Sha = 'c26a0e6c06cfaff5680d6ce03a1028dfe04259f0c568904dc6e3d6764a9951b1'; Size = 1193; Name = 'WhatsApp VBS stage 2 run.vbs' }
   @{ Sha = '3d1a86ad729817d85377f59c3d5dcc67ba59af9824ae64aea8e626f6a4956d52'; Size = 1592; Name = 'ManageEngine silent installer setup1.vbs' }
+  # WAZ-BAQKX (Dec 2026): stealer kit in systemprofile\AppData\Roaming\Microsoft\Windows\System, Run value 'WindowsUpdate' + Defender exclusion.
+  @{ Sha = 'f01a727e7cc16032cb7c885da51905b3f49daf998eb69d760b7c4206ceaf282d'; Size = 46592; Name = 'Stealer loader svchost.exe (systemprofile System folder, WAZ-BAQKX)' }
+  @{ Sha = 'b617a7a0b6727bd5d4d665fc7764066224d12847c65d350611536f5777688b41'; Size = 17408; Name = 'Stealer client.exe (systemprofile System folder, WAZ-BAQKX)' }
+  @{ Sha = '1640ca2f4e37498b4848274f34332bcbe3cab91ede6fb5fe668b63055e654855'; Size = 11264; Name = 'Clipboard stealer clipper.exe (WAZ-BAQKX)' }
+  @{ Sha = '042ad9e02428b52bfb57c0785f0f83c3df093e22353f29b88291c86e97f043b2'; Size = 10752; Name = 'Keylogger keylogger.exe (WAZ-BAQKX)' }
   @{ Sha = '7d266ee06799032bbd627e19d5dedeeb099deb9666d2557e487599dcd146e8bd'; Size = 32869697; Name = 'ManageEngine installer kit alOffic.zip / temp.zip' }
   @{ Sha = 'a8000f6bcf5b22fa1b27ca1901f743fe252cfae95b33aab58ac8f70e6755abb4'; Size = 32869803; Name = 'ManageEngine installer kit lose.zip' }
   @{ Sha = '74e58a7dc7b4d2395175bc4c46dd806ab5b7d0e8131944e953e2f73a2ab925dd'; Size = 900; Name = 'SORVEPOTEL lure COMPROVANTE_*.zip' }
@@ -424,6 +429,7 @@ $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attack
             '143.92.40.187',  # IP-guard server (OAgent.ini SIP) on two office PCs, each installed next to the attacker's ManageEngine (WAZ-WXZB4 Nov 27, WAZ-JGJFE Dec 1 2026)
             '192.229.81.104', '192.229.87.179',  # IP-guard servers (OAgent.ini SIP) next to the attacker's ManageEngine (WAZ-AU7MZ Dec 2026, WAZ-FHYGQ Nov 2026)
             '27.124.9.83',  # IP-guard server (OAgent.ini SIP), installed 3 min after the attacker's ManageEngine (WAZ-KS9AM / WAZ-6SK5B Dec 2026)
+            '103.112.97.81',  # IP-guard server (OAgent.ini SIP) next to the attacker's ManageEngine and Ping32 (WAZ-BAQKX Dec 2026)
             '8.219.59.146', '8.217.110.143', '47.243.159.21', '47.76.62.247')  # Alibaba Cloud hosts of the VSPMsg.dll ISO RAT domains (member lab report, Dec 2026)
 # Added Oct 2026: Triage/ThreatFox ValleyRAT (Malaysian lures), Netresec Ping32 (143.92.37.168), Kaspersky QN Wallpaper,
 # Sekoia (Malaysia), Elastic TCLBANKER, and Chinese reports (ThreatBook, Huorong, QiAnXin).
@@ -629,7 +635,7 @@ $WarnHelp = @(
   ,@('Windows Event Log service is off', 'Servis Windows Event Log (rekod sejarah Windows) mati. Malware matikan dia untuk sorok jejak.', 'Taip Y bila tool tanya: tool akan hidupkan semula. Kalau masih mati, hantar screenshot kepada orang yang bantu anda.')
   ,@('real-time protection was turned off', 'Perlindungan antivirus pernah dimatikan. Malware buat ni sebelum pasang dirinya.', 'Pastikan dia hidup semula: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On. Lepas tu buat Full scan.')
   ,@('Defender exclusion added', 'Ada program suruh antivirus abaikan folder atau program ni. Malware buat ni supaya dia tak diperiksa.', 'Kalau bukan anda yang tambah: Windows Security > Virus & threat protection > Manage settings > Exclusions > Remove. Tool ni dah buang yang dia kenal sebagai jahat.')
-  ,@('Ping32', 'Program kawalan jauh Ping32. Syarikat kadang pasang untuk pantau PC staf. Kalau PC sendiri, penggodam yang pasang (versi lain kempen VBS WhatsApp) untuk kawal PC anda.', 'Kalau bukan office yang pasang: jalankan tool sekali lagi, pilih "PC sendiri" bila ditanya, kemudian taip Y. Tool akan buang dia.')
+  ,@('Ping32', 'Program kawalan jauh Ping32. Penggodam kempen VBS WhatsApp pasang dia untuk kawal dan intai PC anda.', 'Taip Y: tool akan buang dia, pada semua PC. Kalau office memang guna Ping32, minta IT pasang semula.')
   ,@('Firewall blocks', 'Firewall disuruh sekat semua sambungan keluar. Malware buat ni supaya antivirus tak dapat update atau hantar amaran, tapi benarkan dirinya sendiri.', 'Kalau bukan anda atau IT yang tetapkan: Windows Security > Firewall & network protection > Restore firewalls to default > Restore.')
   ,@('VulcanRAT', 'Fail driver sementara dalam folder driver Windows. VulcanRAT guna fail macam ni untuk matikan antivirus.', 'Hantar screenshot kepada orang IT. Kalau ada juga merah [HIGH], taip Y untuk bersihkan, kemudian restart.')
   ,@('ManageEngine UEMS', 'Program kawalan jauh. Office kadang pasang untuk urus PC staf. Kalau PC sendiri, penggodam yang pasang untuk kawal PC anda.', 'Kalau bukan office yang pasang: jalankan tool sekali lagi, pilih "PC sendiri" bila ditanya, kemudian taip Y.')
@@ -2204,31 +2210,37 @@ function Stop-IpGuardProcs {
 }
 
 # Netresec (Jun 2026): a WhatsApp VBS variant installs the Ping32 monitoring agent (NSecRTS.exe) instead of ManageEngine.
-# Same rule as ManageEngine: removed on a personal PC or when it talks to the attacker, left to the owner otherwise.
+# AFU, Dec 2026 (WAZ-BAQKX: Ping32 next to the attacker's ManageEngine and IP-guard on a clinic PC): removed on every PC,
+# like UltraViewer. The install folder is also looked up on its own, so leftovers go after the service is deleted.
 function Scan-Ping32 {
   $rx = '(?i)\\NSecRTS\.exe|\\Ping32\\'
-  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })
-  $bad = [bool](Get-NetTCPConnection -RemoteAddress '143.92.37.168' -ErrorAction SilentlyContinue | Where-Object { $procs.ProcessId -contains $_.OwningProcess })
-  $sev = if ($Owner -eq 'Personal' -or $bad) { 'HIGH' } else { 'WARN' }
-  $why = switch ($Owner) {
-    'Office'   { 'Ask your IT team if they installed it.' }
-    'Personal' { 'A personal PC should not have it: the WhatsApp VBS campaign uses it to control PCs. This tool will remove it.' }
-    default    { 'Fine if your company installed it. If not, the WhatsApp VBS campaign gave attackers control of this PC.' }
-  }
+  $why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
   $dirs = @()
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue
     $img = [string]$pr.ImagePath
     if ($img -notmatch $rx -or $pr.DeleteFlag -eq 1) { continue }
-    Add-Finding 'Service' $sev $svc.PSChildName "Ping32 remote-control service ($img). $why" @{ RegPath = $svc.PSPath; Image = '' }
+    Add-Finding 'Service' 'HIGH' $svc.PSChildName "Ping32 remote-control service ($img). $why" @{ RegPath = $svc.PSPath; Image = '' }
     $dirs += Split-Path (Resolve-ImagePath ($img -replace '^"([^"]+)".*', '$1' -replace '(?i)(\.exe)\s.*$', '$1'))
   }
-  foreach ($p in $procs) {
-    Add-Finding 'Process' $sev "$($p.Name) (PID $($p.ProcessId))" "Ping32 remote-control program. $why" @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
+  foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })) {
+    Add-Finding 'Process' 'HIGH' "$($p.Name) (PID $($p.ProcessId))" $why @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
     $dirs += Split-Path $p.ExecutablePath
   }
-  foreach ($d in $dirs | Sort-Object -Unique) {
-    if ($d -and $d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' $sev $d "Ping32 program folder. $why" }
+  foreach ($root in @(${env:CommonProgramFiles(x86)}, $env:CommonProgramFiles, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)) {
+    if (-not $root) { continue }
+    foreach ($d in (Join-Path $root 'NSEC'), (Join-Path $root 'Ping32')) {
+      if (Get-ChildItem -LiteralPath $d -Recurse -Force -Filter 'NSecRTS.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) { $dirs += $d }
+    }
+  }
+  foreach ($d in $dirs | Where-Object { $_ } | Sort-Object -Unique) {
+    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program folder. $why" }
+  }
+  foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
+    $pr = Get-ItemProperty -LiteralPath $u.PSPath -ErrorAction SilentlyContinue
+    if ([string]$pr.DisplayName -match '(?i)Ping32|NSecRTS' -or [string]$pr.UninstallString -match '(?i)\\NSEC\\|NSecRTS') {
+      Add-Finding 'RegKey' 'HIGH' ($u.PSPath -replace '^Microsoft\.PowerShell\.Core\\Registry::', 'Registry::') 'Ping32 entry in Settings > Apps'
+    }
   }
 }
 
