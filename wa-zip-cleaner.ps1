@@ -32,7 +32,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.07.130'
+$Version = '2026.12.08.131'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -433,6 +433,7 @@ $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attack
             '192.229.81.104', '192.229.87.179',  # IP-guard servers (OAgent.ini SIP) next to the attacker's ManageEngine (WAZ-AU7MZ Dec 2026, WAZ-FHYGQ Nov 2026)
             '27.124.9.83',  # IP-guard server (OAgent.ini SIP), installed 3 min after the attacker's ManageEngine (WAZ-KS9AM / WAZ-6SK5B Dec 2026)
             '103.112.97.81',  # IP-guard server (OAgent.ini SIP) next to the attacker's ManageEngine and Ping32 (WAZ-BAQKX Dec 2026)
+            '103.112.97.252',  # IP-guard server (OAgent.ini SIP), installed 19 min after the attacker's ManageEngine (WAZ-4GQM6 Dec 2026)
             '8.219.59.146', '8.217.110.143', '47.243.159.21', '47.76.62.247')  # Alibaba Cloud hosts of the VSPMsg.dll ISO RAT domains (member lab report, Dec 2026)
 # Added Oct 2026: Triage/ThreatFox ValleyRAT (Malaysian lures), Netresec Ping32 (143.92.37.168), Kaspersky QN Wallpaper,
 # Sekoia (Malaysia), Elastic TCLBANKER, and Chinese reports (ThreatBook, Huorong, QiAnXin).
@@ -1418,12 +1419,16 @@ function Scan-AntivirusOff {
 # On other programs it can be a real tool (Process Explorer replaces Task Manager this way), so only a warning.
 $IfeoSecurity = @('MsMpEng.exe', 'MpCmdRun.exe', 'NisSrv.exe', 'MpDefenderCoreService.exe', 'MsSense.exe', 'SecurityHealthService.exe',
   'SecurityHealthSystray.exe', 'SecHealthUI.exe', 'smartscreen.exe', 'MRT.exe')
+# Windows shares this key between the 64-bit and 32-bit views, so the WOW6432Node path lists the same entries again.
+# Report each once: the second copy failed to remove with "Property Debugger does not exist" (WAZ-7A6VM, WAZ-69ZDX Dec 2026).
 function Scan-IfeoHijack {
+  $seen = @{}
   foreach ($root in 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options',
                     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options') {
     foreach ($k in Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) {
       $dbg = [string]$k.GetValue('Debugger')
-      if (-not $dbg) { continue }
+      if (-not $dbg -or $seen["$($k.PSChildName)|$dbg"]) { continue }
+      $seen["$($k.PSChildName)|$dbg"] = $true
       $key = "$root\$($k.PSChildName)"
       if ($IfeoSecurity -contains $k.PSChildName) {
         Add-Finding 'RegValue' 'HIGH' "$key|Debugger" "Debugger hijack on a security program: Windows runs $dbg instead of $($k.PSChildName), so it never starts (malware switching antivirus off)."
@@ -1997,7 +2002,9 @@ function Scan-ManageEngine {
   # After the install-kit check: an attacker's ManageEngine on this PC makes its IP-guard the attacker's too.
   Scan-IpGuard
   if ($hits.Count) {
-    $d = if ($script:MeAttacker) { 'Remote-management agent connected to a known attacker server (WhatsApp VBS campaign). This tool will force-remove it.' } else { switch ($Owner) {
+    # The Safe Mode pass after a clean-up runs with -RemoveManageEngine; the office text said "leaves it alone" while it was removed (WAZ-TPKM4).
+    $d = if ($script:MeAttacker) { 'Remote-management agent connected to a known attacker server (WhatsApp VBS campaign). This tool will force-remove it.' }
+    elseif ($RemoveManageEngine) { 'Remote-management agent that the clean-up before this Safe Mode run found to be the attacker''s. This tool removes it now.' } else { switch ($Owner) {
       'Office'   { 'Remote-management agent found. Company IT often installs it; ask your IT team to confirm. This tool leaves it alone on an office PC.' }
       'Personal' { 'Remote-management agent on a personal PC: the WhatsApp VBS campaign uses it to control PCs remotely. This tool will force-remove it.' }
       default    { 'Remote-management agent found. If your company did NOT install it, the WhatsApp VBS campaign gave attackers remote control. Its normal uninstaller asks for the attacker''s PIN.' }
@@ -2744,7 +2751,8 @@ function Invoke-Fix($qdir) {
           $key, $val = $f.Target -split '\|', 2
           $reg = Join-Path $qdir "reg-$i.reg"
           & reg.exe export (ConvertTo-RegExePath $key) $reg /y | Out-Null
-          Remove-ItemProperty -LiteralPath $key -Name $val -ErrorAction Stop
+          # Already gone (another entry for the same key removed it) counts as done.
+          if ($null -ne (Get-ItemProperty -LiteralPath $key -Name $val -ErrorAction SilentlyContinue)) { Remove-ItemProperty -LiteralPath $key -Name $val -ErrorAction Stop }
           $log.Add(@{ Kind = 'Reg'; Target = $f.Target; Backup = $reg })
         }
         'RegKey' {
