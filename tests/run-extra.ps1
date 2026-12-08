@@ -310,7 +310,7 @@ $scanLog = Get-ChildItem $q -Filter 'scan-*.log' | Sort-Object LastWriteTime | S
 Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Program kawalan jauh (contoh AnyDesk' -Quiet)) 'warning explained in plain Malay'
 Check (Has $r 'Info' 'WARN' 'Blocklist is OFF') 'driver blocklist switched off is WARN'
 Check (Has $r 'Info' 'WARN' 'Windows Update is disabled') 'Windows Update switched off is WARN'
-Check (Has $r 'RegValue' 'WARN' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is WARN when owner unknown'
+Check (Has $r 'RegValue' 'HIGH' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is HIGH with no owner given (no office question since v132)'
 Check (Has $r 'File' 'HIGH' 'Google Chrome WAZip\.lnk$' 'load-extension') 'Chrome shortcut loading a hidden extension is HIGH'
 Check (Has $r 'Info' 'WARN' 'Chrome extension ponmlkjihgfedcba' 'from a folder') 'extension loaded from a folder is WARN'
 
@@ -416,8 +416,6 @@ New-NetFirewallRule -Name WazMeFwTest -DisplayName 'WazMeFwTest' -Program "$meDi
 $fwKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
 New-Item -Path 'HKLM:\SOFTWARE\ManageEngine\WazTest' -Force | Out-Null
 & sc.exe create MEARService start= demand binPath= "$env:SystemRoot\System32\svchost.exe" | Out-Null
-$r = Scan "$env:TEMP\x4.json" -Fix
-Check (Test-Path $meDir) 'ManageEngine kept when the user did not confirm'
 $r = Scan "$env:TEMP\x4b.json" -Fix -Owner Office
 Check (Test-Path $meDir) 'ManageEngine kept on an office PC'
 Check (Has $r 'Info' 'WARN' 'ManageEngine' 'IT') 'office PC gets the ask-your-IT warning'
@@ -425,8 +423,9 @@ Check (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'Installed \d{4}-\d\d-\d\d
 Check (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'Its server: uems-test\.example') 'ManageEngine finding shows its server'
 Check (-not (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'dummydomain')) 'ManageEngine placeholder server name is hidden'
 Check ($r.Code -eq 3) "warnings-only scan exits 3 (got $($r.Code))"
-$r = Scan "$env:TEMP\x5.json" -Fix -Owner Personal
-Check (Has $r 'Info' 'HIGH' 'ManageEngine') 'ManageEngine is HIGH on a personal PC'
+# No office question since v132 (AFU, Dec 2026): without -Owner Office the agent is removed on every PC.
+$r = Scan "$env:TEMP\x5.json" -Fix
+Check (Has $r 'Info' 'HIGH' 'ManageEngine') 'ManageEngine is HIGH with no owner given'
 Check (-not (Test-Path $meDir)) 'ManageEngine folder quarantined'
 & sc.exe query MEUemsAgentTest | Out-Null; Check ($LASTEXITCODE -ne 0) 'ManageEngine service deleted'
 Check (-not (Get-ScheduledTask -TaskName 'ManageEngine UEMS Test' -ErrorAction SilentlyContinue)) 'ManageEngine task removed'
@@ -436,8 +435,8 @@ Check (-not (Test-Path 'HKLM:\SOFTWARE\ManageEngine')) 'SOFTWARE\ManageEngine ke
 & sc.exe query MEARService | Out-Null; Check ($LASTEXITCODE -ne 0) 'MEARService (no ManageEngine name) deleted'
 Check (-not (Test-Path $meMsi)) 'ManageEngine installer record removed'
 Check (-not ((Get-Item $fwKey).GetValueNames() -contains 'WazMeFwTest')) 'ManageEngine firewall opening removed'
-Check (Has $r 'RegValue' 'HIGH' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is HIGH on a personal PC'
-Check (-not ((Get-Item $polKey -ErrorAction SilentlyContinue).GetValueNames() -contains '1')) 'forced extension policy removed on a personal PC'
+Check (Has $r 'RegValue' 'HIGH' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is HIGH with no owner given'
+Check (-not ((Get-Item $polKey -ErrorAction SilentlyContinue).GetValueNames() -contains '1')) 'forced extension policy removed with no owner given'
 
 # Victim report 2026-10-28: a removed service stays listed until restart and kept the scan red.
 & sc.exe create MEPendingTest start= demand DisplayName= "ManageEngine Pending Test" binPath= "$env:SystemRoot\System32\svchost.exe" | Out-Null
