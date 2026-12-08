@@ -8,7 +8,8 @@
   Default mode only SCANS and changes nothing.
   -Fix      : quarantine what was found (files moved, registry exported first).
   -Restore  : undo a previous -Fix using its manifest.
-  -Owner    : Office or Personal. Asked at the start when not given; decides what to do with ManageEngine.
+  -Owner    : Office keeps ManageEngine, IP-guard and remote tools as warnings (for IT staff only). Not asked any more:
+             without it the tool removes them on every PC (AFU, Dec 2026).
 
   Mod asal hanya MENGIMBAS, tiada apa diubah.
   -Fix      : kuarantin apa yang dijumpai (fail dialih, registry disalin dulu).
@@ -32,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.08.131'
+$Version = '2026.12.08.132'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -2006,8 +2007,7 @@ function Scan-ManageEngine {
     $d = if ($script:MeAttacker) { 'Remote-management agent connected to a known attacker server (WhatsApp VBS campaign). This tool will force-remove it.' }
     elseif ($RemoveManageEngine) { 'Remote-management agent that the clean-up before this Safe Mode run found to be the attacker''s. This tool removes it now.' } else { switch ($Owner) {
       'Office'   { 'Remote-management agent found. Company IT often installs it; ask your IT team to confirm. This tool leaves it alone on an office PC.' }
-      'Personal' { 'Remote-management agent on a personal PC: the WhatsApp VBS campaign uses it to control PCs remotely. This tool will force-remove it.' }
-      default    { 'Remote-management agent found. If your company did NOT install it, the WhatsApp VBS campaign gave attackers remote control. Its normal uninstaller asks for the attacker''s PIN.' }
+      default    { 'Remote-management agent: the WhatsApp VBS campaign uses it to control PCs remotely. This tool force-removes it on every PC; if your company IT installed it, they can install it again.' }
     } }
     $script:MeOrigin = Get-MeOrigin @($hits | Where-Object { $_ -is [string] -and $_ -match '^[a-z]:\\' })
     if ($script:MeOrigin.Installed) { $d += " Installed $($script:MeOrigin.Installed.ToString('yyyy-MM-dd HH:mm')) ($($script:MeOrigin.Days) days ago)." }
@@ -2366,7 +2366,7 @@ function Scan-Browsers {
       if (-not (Test-Path -LiteralPath $k)) { continue }
       $item = Get-Item -LiteralPath $k
       foreach ($n in $item.GetValueNames()) {
-        $sev = if ($Owner -eq 'Personal') { 'HIGH' } else { 'WARN' }
+        $sev = if ($Owner -ne 'Office') { 'HIGH' } else { 'WARN' }
         Add-Finding 'RegValue' $sev "$k|$n" "$($b.Name) is forced to install extension $($item.GetValue($n)). Fine if your office IT set it; on a personal PC this is malware."
       }
     }
@@ -3467,23 +3467,18 @@ if (Test-Path -LiteralPath $lastFix) {
   $t = [datetime]::MinValue
   if ([datetime]::TryParse((Get-Content -Raw -LiteralPath $lastFix).Trim(), [ref]$t) -and $t -gt $HistorySince) { $HistorySince = $t }
 }
-$ownerFile = Join-Path $QuarantineRoot 'owner.txt'
-if (-not $Owner -and $Fix -and (Test-Path -LiteralPath $ownerFile) -and
-    (Get-Item -LiteralPath $ownerFile).LastWriteTime -gt (Get-Date).AddHours(-2)) {
-  $saved = (Get-Content -Raw -LiteralPath $ownerFile).Trim()
-  if ($saved -in 'Office', 'Personal') { $Owner = $saved }
-}
-if (-not $Owner -and -not $env:WAZIP_NO_PROMPT) {
+# AFU, Dec 2026: no more "office or own PC?" question. Answering office kept the attacker's ManageEngine and IP-guard
+# (both are sold to companies), so the tool now removes them on every PC. Instead, the first screen says what will happen.
+if (-not $Fix -and -not $SafeAuto -and -not $Restore) {
+  Show-Head 'APA AKAN JADI' 'WHAT WILL HAPPEN'
   Write-Host ''
-  Say 'Soalan dulu: PC/laptop ni milik office (IT syarikat yang urus) atau milik sendiri?' 'First: is this PC/laptop managed by your office IT, or your own?' White
-  Say '  Taip 1 = office, 2 = sendiri, lepas tu Enter. Tak pasti? Tekan Enter je.' '  Type 1 = office, 2 = personal, then Enter. Not sure? Just press Enter.' White
-  $ans = [string](Read-Host)
-  # $Owner keeps its ValidateSet, so an empty answer cannot be assigned to it.
-  $o = switch ($ans.Trim()) { '1' { 'Office' } '2' { 'Personal' } }
-  if ($o) { $Owner = $o; Set-Content -LiteralPath $ownerFile -Value $Owner }
+  Say '  1. Imbas PC ni (2-10 minit). Belum ada apa-apa diubah.' '  1. Scan this PC (2-10 minutes). Nothing is changed yet.' White
+  Say '  2. Keputusan: BERSIH (hijau), AMARAN (kuning) atau BAHAYA (merah).' '  2. Result: CLEAN (green), WARNING (yellow) or DANGER (red).' White
+  Say '  3. Kalau BAHAYA: taip Y. Virus dialih ke C:\WAZipQuarantine (ada backup, boleh pulih).' '  3. If DANGER: type Y. Malware is moved to C:\WAZipQuarantine (backed up, can be restored).' White
+  Say '     ManageEngine, IP-guard, Ping32 dan UltraViewer turut dibuang, walaupun PC syarikat.' '     ManageEngine, IP-guard, Ping32 and UltraViewer are removed too, even on a company PC.' White
+  Say '  4. Kadang-kadang PC restart sendiri ke Safe Mode. Taip PASSWORD Windows (bukan PIN), jangan sentuh apa-apa.' '  4. Sometimes the PC restarts into Safe Mode by itself. Type your Windows PASSWORD (not PIN), touch nothing else.' White
+  Say '  5. Lepas siap: restart, imbas sekali lagi sampai BERSIH. Dari telefon: WhatsApp > Peranti dipaut > Log keluar semua.' '  5. When done: restart and scan again until CLEAN. From your phone: WhatsApp > Linked devices > Log out all.' White
 }
-if ($Owner -eq 'Office')   { Say 'OK, PC office.' 'OK, office PC.' Gray }
-if ($Owner -eq 'Personal') { Say 'OK, PC sendiri.' 'OK, personal PC.' Gray }
 
 Start-Transcript -Path (Join-Path $QuarantineRoot "scan-$stamp.log") | Out-Null
 $LolDrivers = Get-LolDrivers
@@ -3541,20 +3536,7 @@ if ($me) {
   } elseif ($meInfected) {
     $me | ForEach-Object { $_.Detail = "Leftover of a ManageEngine agent that an earlier clean-up on this PC already removed as the attacker's (its main service is gone). This tool removes the rest." }
   }
-  $meRemove = [bool]$RemoveManageEngine -or $Owner -eq 'Personal' -or $script:MeAttacker -or $meInfected
-  if (-not $meRemove -and $Fix -and -not $Owner -and -not $env:WAZIP_NO_PROMPT) {
-    Write-Host ''
-    Say 'ManageEngine dijumpai. Kalau office/syarikat anda yang pasang, JANGAN buang. Kalau anda tak pernah pasang, taip BUANG dan Enter:' `
-        'ManageEngine found. If your company installed it, do NOT remove it. If you never installed it, type BUANG and press Enter:' Yellow
-    try { $Host.UI.RawUI.FlushInputBuffer() } catch {}
-    $ansB = [string](Read-Host)
-    $meRemove = $ansB -ceq 'BUANG'
-    if (-not $meRemove) {
-      $why = if ($ansB.Trim()) { 'the answer was not BUANG' } else { 'no answer' }
-      $me | ForEach-Object { $_.Detail += " Not removed: $why." }
-      Say "  ManageEngine TIDAK dibuang ($(if ($ansB.Trim()) { 'jawapan bukan BUANG' } else { 'tiada jawapan' }))." "  ManageEngine NOT removed: $why." Yellow
-    }
-  }
+  $meRemove = [bool]$RemoveManageEngine -or $Owner -ne 'Office' -or $script:MeAttacker -or $meInfected
   if ($meRemove) {
     $me.Severity = 'HIGH'
     Add-ManageEngineRemoval
@@ -3862,7 +3844,7 @@ if ($me -and $meRemove -and $Fix -and $script:MeLeft) {
 } elseif ($me -and $meInfected) {
   Say 'PC ni ada program jahat lain, jadi ManageEngine ni hampir pasti hacker yang pasang. Taip Y bila ditanya untuk buang dia.' 'This PC has other malware, so this ManageEngine was almost certainly installed by the attacker. Type Y when asked to remove it.' Yellow
 } elseif ($me -and $meRemove) {
-  Say 'PC sendiri tak patut ada ManageEngine. Taip Y bila ditanya untuk buang dia.' 'A personal PC should not have ManageEngine. Type Y when asked to remove it.' Yellow
+  Say 'ManageEngine dijumpai. Penggodam guna dia untuk kawal PC dari jauh. Taip Y bila ditanya untuk buang dia (kalau IT syarikat yang pasang, mereka boleh pasang semula).' 'ManageEngine found. Attackers use it to control the PC remotely. Type Y when asked to remove it (if your company IT installed it, they can install it again).' Yellow
 } elseif ($me -and $Owner -eq 'Office') {
   if ($script:MeOrigin -and ($script:MeOrigin.Installed -or $script:MeOrigin.Server)) {
     $mo = $script:MeOrigin

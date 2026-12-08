@@ -64,19 +64,16 @@ irm waz.afuit.dev | iex
 
 The tool talks in Malay first, with the English version in grey right below each line.
 
-**C. Answer the question**
+**C. Read what will happen**
 
-8. The tool asks: *is this PC/laptop managed by your office, or your own?*
-   - A PC/laptop your office gave you, managed by an IT team: type `1`, press **Enter**.
-   - Your own PC/laptop: type `2`, press **Enter**.
-   - Not sure: just press **Enter**.
+8. The first screen, **APA AKAN JADI** (what will happen), lists 5 steps: scan, result, type `Y` to remove, maybe a restart into Safe Mode, and scan again. The tool no longer asks office or personal PC: ManageEngine, IP-guard, Ping32 and UltraViewer are removed on every PC, because attackers install the same programs companies buy. If your company IT installed one, they can install it again.
 9. The scan starts. Wait 2 to 10 minutes. Do not close the window. You will see eight rows, `[1/8]` to `[8/8]`, each ending in a coloured label.
 
 **D. Read the result**
 
 10. Look at the **KEPUTUSAN (RESULT)** section at the bottom:
     - **BERSIH** (green, means CLEAN): the tool did not find this malware. You can close the window.
-    - **AMARAN** only (yellow, means WARNING): the tool removes nothing. Read the yellow text and follow its advice. If it mentions **ManageEngine** and this is an office PC, show the screen to your office IT. If it mentions a **Remote-control program** (for example AnyDesk, TeamViewer) that you never installed, remove that program (see *Programs that cannot be uninstalled* below).
+    - **AMARAN** only (yellow, means WARNING): the tool removes nothing. Read the yellow text and follow its advice. If it mentions a **Remote-control program** (for example AnyDesk, TeamViewer) that you never installed, remove that program (see *Programs that cannot be uninstalled* below).
     - **BAHAYA** (red, means DANGER): at the very bottom you see *Taip Y dan Enter untuk bersihkan* (type Y and Enter to clean). Type `Y`, press **Enter**, go to step 11. Chrome, Edge or other browsers close by themselves, because the tool logs WhatsApp Web out on this PC. Open them again when it is done (if you are reading this guide in a browser, reopen this page).
 11. Wait until you see **Kuarantin siap** (quarantine done). Bad files are not deleted outright. The tool moves them to `C:\WAZipQuarantine`, so anything removed by mistake can be restored.
     The tool then asks *Nak hantar laporan?* (send a report?). It is your choice. Type `Y` to send us the list of what was found and the scan log, so we can study the attackers and improve the tool. Account names, PC name, emails, phone numbers and network addresses are removed first, and your documents are not sent. Just press **Enter** to send nothing. If there is no internet, the report is saved on the Desktop and you can send it on Telegram to [@afwazan](https://t.me/afwazan).
@@ -208,7 +205,7 @@ OCBC and UOB banks have also warned: do not open `.vbs`, `.zip`, `.msi` or `.exe
 3. In the folder that appears, double-click **`MULA-SINI.bat`** ("start here").
    - Windows asks for permission: press **Yes**.
    - If you see "Windows protected your PC": press **More info**, then **Run anyway**. This is normal.
-4. The tool asks office or personal PC: type `1` (office) or `2` (personal), press Enter.
+4. Read the **APA AKAN JADI** screen, then wait.
 5. Wait 2 to 10 minutes. If it shows **BAHAYA**, type `Y` and press Enter.
 6. Do everything in "If you opened the file on a PC" above. After the restart, double-click `MULA-SINI.bat` again.
 
@@ -257,7 +254,7 @@ Do not tell me to reinstall Windows first. Ask one question at a time if needed.
 - It detects the **VHD** variant (the one we studied) and the **VBS** variant (Kaspersky reported it in Malaysia in June). Another variant uses **shortcuts (`.lnk`)**, called SORVEPOTEL, which Trend Micro found in Brazil. For example `malware-whatsapp.rar` containing `DOC-50998906_17774E7A.lnk`. The tool now catches such shortcuts if they are still on the PC, but not what they download afterwards. That is why you should also run a Windows Defender full scan.
 - It knows the malware versions we found in October 2026. If the attacker changes it slightly, we have added broader detection, but we cannot promise 100%.
 - Another victim found a data stealer called `888.exe` in the same campaign. It takes Chrome and Edge passwords and WhatsApp sessions. This tool does not detect `888.exe` yet. So if it shows BAHAYA, change every password even after the tool has cleaned the PC.
-- The ManageEngine agent the attacker installs cannot be uninstalled the normal way, because it asks for a PIN only the attacker has. This tool can force-remove it (program, services, tasks, folders and the Apps entry), but only if you answer that the PC is your own, because some offices really do use ManageEngine. Everything removed is backed up. Removing ManageEngine does not mean the PC is clean, so still consider reinstalling Windows.
+- The ManageEngine agent the attacker installs cannot be uninstalled the normal way, because it asks for a PIN only the attacker has. This tool force-removes it (program, services, tasks, folders and the Apps entry) on every PC. If your office really uses ManageEngine, ask IT to install it again. Everything removed is backed up. Removing ManageEngine does not mean the PC is clean, so still consider reinstalling Windows.
 - We have not found the attacker's server address. The server may already be dead.
 
 </details>
@@ -301,13 +298,12 @@ Open PowerShell as Admin, `cd` to the repo folder, then:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1        # scan only
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Fix   # quarantine
-powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Personal -Fix   # personal PC: ManageEngine counts as HIGH and is removed
-powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Office         # office PC: ManageEngine is only a warning
+powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Office         # IT staff only: ManageEngine, IP-guard and extension policies are only warnings
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -RemoveManageEngine   # force-remove ManageEngine without asking
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Restore -Manifest "C:\WAZipQuarantine\<date>\manifest.json"
 ```
 
-The `manifest.json` path is printed during `-Fix`. Exit codes: `0` clean, `1` danger found (HIGH), `2` error, `3` warnings only. Without `-Owner`, the tool asks office or personal at the start; a `-Fix` run within 2 hours reuses the same answer.
+The `manifest.json` path is printed during `-Fix`. Exit codes: `0` clean, `1` danger found (HIGH), `2` error, `3` warnings only. The tool no longer asks office or personal (Dec 2026): without `-Owner Office`, every PC is treated the same and ManageEngine is removed.
 
 The tool knows 2 Silver Fox variants.
 
@@ -321,10 +317,10 @@ Variant 2 ([Pelagos Intel](https://research.pelagos-intel.com/silverfox-in-the-d
 | 2 | VHD | `Click here to view*.vhd` |
 | 3 | Registry | `Console\0` (32-hex value name), `Console\IpDate`, `IpDates_info`, `Magisk`, `FaCai2024` |
 | 4 | Drivers / services | `ZyArk`, `ardrv`; services that launch a script interpreter from a user folder; every kernel driver hashed against the [LOLDrivers](https://www.loldrivers.io) list (`data/loldrivers.csv`, ~2,200 hashes: malicious = HIGH, vulnerable = warning); Microsoft Vulnerable Driver Blocklist switched off (warning) |
-| 5 | Autostart & Defender | Run keys (including ones pointing to Hidden+System files, and `MicrosoftUpdate` to `%APPDATA%\Microsoft\Update\`), scheduled tasks (including hidden tasks running `Add-MpPreference`), Startup folder; Defender exclusions for `svchost.exe`, `QtsUpdater.exe` and other system programs; no antivirus switched on (warning); policies that switch Defender off (`DisableAntiSpyware`, `Real-Time Protection\Disable*`: personal PC = HIGH and removed; office = warning); an Image File Execution Options `Debugger` on a security program (`MsMpEng.exe`, `SecurityHealthService.exe`, etc.: HIGH and removed; other programs: warning) |
+| 5 | Autostart & Defender | Run keys (including ones pointing to Hidden+System files, and `MicrosoftUpdate` to `%APPDATA%\Microsoft\Update\`), scheduled tasks (including hidden tasks running `Add-MpPreference`), Startup folder; Defender exclusions for `svchost.exe`, `QtsUpdater.exe` and other system programs; no antivirus switched on (warning); policies that switch Defender off (`DisableAntiSpyware`, `Real-Time Protection\Disable*`: HIGH and removed; `-Owner Office` = warning); an Image File Execution Options `Debugger` on a security program (`MsMpEng.exe`, `SecurityHealthService.exe`, etc.: HIGH and removed; other programs: warning) |
 | 6 | Files | known SHA-256, lure names (`Click here to view*`, `Notice*.vhd`, `PDF_XXXXXX_<date>`, `<date>-MYS2026Y...`), payloads `eneio64.dat` / `plcc3a.dat`, other `.vhd`/`.vhdx` files in user folders (warning, except WSL), `hidserv.dll` outside System32, Hidden+System files, fake Visual C++ installers |
-| 7 | Related RMM | ManageEngine UEMS agent from the WhatsApp VBS campaign (office PC: warning only; personal PC: HIGH and force-removed; also `-RemoveManageEngine`); other remote tools from the [LOLRMM](https://lolrmm.io) list (AnyDesk, TeamViewer, RustDesk, ToDesk, SunLogin, ScreenConnect, etc.: warning only) |
-| 8 | Browsers | Chrome/Edge/Brave/Opera/Firefox: extensions force-installed by policy (personal PC: HIGH and removed; office/unsure: warning), browser shortcuts with `--load-extension` (HIGH), extensions loaded from a folder instead of the web store (warning). If the PC is infected (any HIGH), WhatsApp Web sessions (IndexedDB folder `web.whatsapp.com`) in every browser are quarantined so this PC is logged out; browsers are closed first |
+| 7 | Related RMM | ManageEngine UEMS agent from the WhatsApp VBS campaign (HIGH and force-removed on every PC; `-Owner Office` = warning only); other remote tools from the [LOLRMM](https://lolrmm.io) list (AnyDesk, TeamViewer, RustDesk, ToDesk, SunLogin, ScreenConnect, etc.: warning only) |
+| 8 | Browsers | Chrome/Edge/Brave/Opera/Firefox: extensions force-installed by policy (HIGH and removed; `-Owner Office` = warning), browser shortcuts with `--load-extension` (HIGH), extensions loaded from a folder instead of the web store (warning). If the PC is infected (any HIGH), WhatsApp Web sessions (IndexedDB folder `web.whatsapp.com`) in every browser are quarantined so this PC is logged out; browsers are closed first |
 | 9 | ABCDoor ([Kaspersky](https://securelist.com/silver-fox-tax-notification-campaign/119575/)) | folder `%LOCALAPPDATA%\appclient` (pythonw `-m appclient`), Run/task `AppClient`, `HKCU\Environment\UserInitMprLogonScript`, `HKCU\Software\CarEmu`, lure programs `Review the file.exe`/`BillReceipt.exe`/`GST Suvidha.exe` etc., connections to Silver Fox C2 IPs, and C2 domains in the DNS cache (warning) |
 | 10 | Shortcuts (SORVEPOTEL) | `.lnk` files in user folders that run `cmd`/`powershell`/`mshta` with hidden commands (`-enc`, `for %x in`, `DownloadString`, `IEX`, URLs); domain `zapgrande.com` in the DNS cache |
 | 11 | History | files in Downloads/Desktop/Documents that Windows marks as downloaded from `web.whatsapp.com` (programs, scripts, VHD/IMG/ISO = HIGH; a zip with a program, script or VHD/IMG/ISO inside = HIGH and quarantined; a zip with only documents is left in place with a warning; a rar/7z that cannot be listed = warning); 30 days of Windows Defender logs (threat found, real-time protection off, exclusion added: warning); records of programs that ran (Windows 11 `PcaAppLaunchDic.txt` and Prefetch) with known malware names (warning). History from before the last clean-up is not reported again |

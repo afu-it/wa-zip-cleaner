@@ -1322,8 +1322,11 @@ function Remove-MePlant($svc) {
   Remove-Item -LiteralPath "${env:ProgramFiles(x86)}\ManageEngine" -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host '=== Unanswered BUANG question is logged (HXCEB/PZUKK reports, Nov 2026) ===' -ForegroundColor Cyan
+Write-Host '=== No office/own PC question: ManageEngine removed on any PC, flow screen first (AFU, Dec 2026) ===' -ForegroundColor Cyan
 New-MePlant 'MEAskTest'
+$rF = Scan "$env:TEMP\xb1.json" -Out "$env:TEMP\xb1.out"
+$xf = Get-Content -Raw "$env:TEMP\xb1.out"
+Check ($xf -match 'APA AKAN JADI' -and $xf -match 'walaupun PC syarikat') 'scan starts with the what-will-happen screen'
 Remove-Item Env:\WAZIP_NO_PROMPT
 $inB = "$env:TEMP\waz-blank.txt"; Set-Content $inB ("`r`n" * 8) -Encoding ASCII
 $outB = "$env:TEMP\xb0.out"
@@ -1332,9 +1335,10 @@ $pB = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', '
 $env:WAZIP_NO_PROMPT = '1'
 $xb = Get-Content -Raw $outB
 $rB = @(); if (Test-Path "$env:TEMP\xb0.json") { $rB = @(Get-Content -Raw "$env:TEMP\xb0.json" | ConvertFrom-Json | ForEach-Object { $_ }) }
-Check ($xb -match 'ManageEngine TIDAK dibuang \(tiada jawapan\)') 'unanswered BUANG question is shown as not removed'
-Check ([bool]($rB | Where-Object { $_.Kind -eq 'Info' -and $_.Target -match 'ManageEngine' -and $_.Detail -match 'Not removed: no answer' })) 'unanswered BUANG question is in the report'
-Check (Test-Path $meDir4) 'ManageEngine kept when BUANG is not typed'
+Check ($xb -notmatch 'Soalan dulu|taip BUANG') 'no office/own PC or BUANG question'
+Check ($xb -notmatch 'APA AKAN JADI') 'what-will-happen screen only before the scan, not in the clean-up run'
+Check ([bool]($rB | Where-Object { $_.Kind -eq 'Info' -and $_.Target -match 'ManageEngine' -and $_.Severity -eq 'HIGH' })) 'ManageEngine is HIGH with no owner given'
+Check (-not (Test-Path $meDir4)) 'ManageEngine removed with no owner given'
 Remove-MePlant 'MEAskTest'
 
 # Runs before any antivirus-killer service is planted in this part, so only the earlier removal can explain HIGH.

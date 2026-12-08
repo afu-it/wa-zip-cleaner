@@ -62,19 +62,16 @@ irm waz.afuit.dev | iex
 6. Klik sekali dalam tetingkap hitam/biru tadi. Tekan **Ctrl + V** (atau klik kanan) untuk paste.
 7. Tekan **Enter**.
 
-**C. Jawab soalan**
+**C. Baca apa akan jadi**
 
-8. Tool akan tanya: *PC/laptop ni milik office atau milik sendiri?*
-   - PC/laptop yang office bagi, dan ada orang IT yang urus: taip `1`, tekan **Enter**.
-   - PC/laptop sendiri: taip `2`, tekan **Enter**.
-   - Tak pasti: tekan **Enter** je.
+8. Skrin pertama, **APA AKAN JADI**, terangkan 5 langkah: imbas, keputusan, taip `Y` untuk buang, mungkin restart ke Safe Mode, dan imbas semula. Tool tak tanya PC office atau sendiri lagi: ManageEngine, IP-guard, Ping32 dan UltraViewer dibuang kat semua PC, sebab penggodam pasang program yang sama yang syarikat beli. Kalau IT syarikat anda yang pasang, mereka boleh pasang semula.
 9. Tool mula scan. Tunggu 2 sampai 10 minit. Jangan tutup tetingkap. Akan keluar lapan baris, `[1/8]` sampai `[8/8]`, setiap satu ada label berwarna kat hujung.
 
 **D. Baca keputusan**
 
 10. Tengok bahagian **KEPUTUSAN** kat bawah sekali:
     - **BERSIH** (hijau): tool tak jumpa malware ni. Boleh tutup tetingkap.
-    - **AMARAN** sahaja (kuning): tool tak buang apa-apa. Baca ayat kuning tu dan ikut nasihat dia. Kalau dia sebut **ManageEngine** dan ni PC office, tunjuk skrin tu kat orang IT office anda. Kalau dia sebut **Remote-control program** (contoh AnyDesk, TeamViewer) dan anda tak pernah pasang, buang program tu (cara kat bawah, bahagian *Program yang tak boleh di-uninstall*).
+    - **AMARAN** sahaja (kuning): tool tak buang apa-apa. Baca ayat kuning tu dan ikut nasihat dia. Kalau dia sebut **Remote-control program** (contoh AnyDesk, TeamViewer) dan anda tak pernah pasang, buang program tu (cara kat bawah, bahagian *Program yang tak boleh di-uninstall*).
     - **BAHAYA** (merah): kat bawah sekali keluar *Taip Y dan Enter untuk bersihkan*. Taip `Y`, tekan **Enter**, pergi langkah 11. Chrome, Edge atau browser lain akan tertutup sendiri, sebab tool log keluar WhatsApp Web kat PC ni. Buka balik lepas siap (kalau anda baca panduan ni dalam browser, buka semula page ni).
 11. Tunggu sampai keluar **Kuarantin siap**. Fail jahat tu tak delete terus. Tool pindahkan dia ke folder `C:\WAZipQuarantine`, jadi kalau tersalah buang, boleh pulihkan balik.
     Lepas tu tool tanya *Nak hantar laporan?* Pilihan anda. Taip `Y` untuk hantar senarai benda yang dijumpai dan log imbasan kepada kami, supaya kami boleh kaji penggodam dan baiki tool ni. Nama akaun, nama PC, emel, nombor telefon dan alamat rangkaian dibuang dulu, dan dokumen anda tak dihantar. Tekan **Enter** je kalau tak nak hantar. Kalau internet tak dapat, laporan disimpan di Desktop dan anda boleh hantar ke Telegram [@afwazan](https://t.me/afwazan).
@@ -206,7 +203,7 @@ Bank OCBC dan UOB pun dah bagi amaran: jangan buka fail `.vbs`, `.zip`, `.msi` a
 3. Dalam folder yang keluar, double-click fail **`MULA-SINI.bat`**.
    - Windows tanya boleh ke tak: tekan **Yes**.
    - Kalau keluar "Windows protected your PC": tekan **More info**, pastu **Run anyway**. Ni normal.
-4. Tool tanya PC office atau sendiri: taip `1` (office) atau `2` (sendiri), tekan Enter.
+4. Baca skrin **APA AKAN JADI**, kemudian tunggu.
 5. Tunggu 2 sampai 10 minit. Kalau keluar **BAHAYA**, taip `Y` dan tekan Enter.
 6. Buat semua benda dalam "Kalau dah terbuka fail tu kat PC" kat atas. Lepas restart, double-click `MULA-SINI.bat` sekali lagi.
 
@@ -255,7 +252,7 @@ Jangan suruh saya format Windows dulu. Tanya satu soalan satu masa kalau perlu.
 - Tool ni detect jenis fail **VHD** (yang kami kaji) dan jenis fail **VBS** (Kaspersky lapor kat Malaysia bulan Jun). Ada satu lagi jenis guna **shortcut (`.lnk`)**, nama dia SORVEPOTEL, yang Trend Micro jumpa kat Brazil. Contohnya `malware-whatsapp.rar` yang dalam dia ada `DOC-50998906_17774E7A.lnk`. Tool ni sekarang tangkap shortcut macam tu kalau dia masih ada dalam PC, tapi belum tangkap apa yang dia download lepas tu. Sebab tu buat juga full scan Windows Defender.
 - Dia kenal versi malware yang kami jumpa bulan Oktober 2026. Kalau hacker ubah sikit, kami dah tambah detection yang lebih umum, tapi tak boleh janji 100%.
 - Ada mangsa lain yang jumpa program curi data nama `888.exe` dalam kempen yang sama. Program ni ambil password Chrome, Edge dan sesi WhatsApp. Tool ni belum detect `888.exe`. Sebab tu kalau keluar BAHAYA, tukar semua password walaupun tool ni dah bersihkan.
-- ManageEngine yang hacker pasang tak boleh di-uninstall cara biasa, sebab dia minta PIN yang cuma hacker ada. Tool ni boleh paksa buang dia (program, servis, task, folder dan entri Apps), tapi cuma kalau anda jawab PC ni milik sendiri, sebab ada office yang memang guna ManageEngine. Semua yang dibuang ada backup. Buang ManageEngine tak bermaksud PC dah bersih, jadi tetap fikir untuk format.
+- ManageEngine yang hacker pasang tak boleh di-uninstall cara biasa, sebab dia minta PIN yang cuma hacker ada. Tool ni paksa buang dia (program, servis, task, folder dan entri Apps) kat semua PC. Kalau office anda memang guna ManageEngine, minta IT pasang semula. Semua yang dibuang ada backup. Buang ManageEngine tak bermaksud PC dah bersih, jadi tetap fikir untuk format.
 - Kami belum jumpa alamat server hacker tu. Mungkin server tu dah mati.
 
 </details>
@@ -299,13 +296,12 @@ Buka PowerShell as Admin, `cd` ke folder repo, then:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1        # scan je
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Fix   # quarantine
-powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Personal -Fix   # PC sendiri: ManageEngine dikira bahaya dan dibuang
-powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Office         # PC office: ManageEngine cuma diberi amaran
+powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Owner Office         # untuk IT sahaja: ManageEngine, IP-guard dan extension policy cuma diberi amaran
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -RemoveManageEngine   # paksa buang ManageEngine tanpa tanya
 powershell -ExecutionPolicy Bypass -File .\wa-zip-cleaner.ps1 -Restore -Manifest "C:\WAZipQuarantine\<tarikh>\manifest.json"
 ```
 
-Path `manifest.json` keluar masa `-Fix`. Exit code: `0` bersih, `1` ada bahaya (HIGH), `2` error, `3` amaran sahaja. Tanpa `-Owner`, tool tanya PC office atau sendiri masa mula; run `-Fix` dalam masa 2 jam guna jawapan yang sama.
+Path `manifest.json` keluar masa `-Fix`. Exit code: `0` bersih, `1` ada bahaya (HIGH), `2` error, `3` amaran sahaja. Tool tak tanya PC office atau sendiri lagi (Dis 2026): tanpa `-Owner Office`, semua PC dilayan sama dan ManageEngine dibuang.
 
 Ada 2 versi Silver Fox yang tool ni kenal.
 
@@ -319,10 +315,10 @@ Versi 2 ([Pelagos Intel](https://research.pelagos-intel.com/silverfox-in-the-des
 | 2 | VHD | `Click here to view*.vhd` |
 | 3 | Registry | `Console\0` (value name 32-hex), `Console\IpDate`, `IpDates_info`, `Magisk`, `FaCai2024` |
 | 4 | Driver / servis | `ZyArk`, `ardrv`; servis yang launch script interpreter dari user folder; semua kernel driver di-hash dengan senarai [LOLDrivers](https://www.loldrivers.io) (`data/loldrivers.csv`, ~2,200 hash: malicious = HIGH, vulnerable = warning); Microsoft Vulnerable Driver Blocklist yang dimatikan (warning) |
-| 5 | Autostart & Defender | Run keys (termasuk yang point ke fail Hidden+System, dan `MicrosoftUpdate` ke `%APPDATA%\Microsoft\Update\`), scheduled task (termasuk task hidden yang jalankan `Add-MpPreference`), Startup folder; pengecualian Defender untuk `svchost.exe`, `QtsUpdater.exe` dan program sistem lain; tiada antivirus yang hidup (warning); policy yang matikan Defender (`DisableAntiSpyware`, `Real-Time Protection\Disable*`: PC sendiri = HIGH dan dibuang; office = warning); `Debugger` dalam Image File Execution Options pada program keselamatan (`MsMpEng.exe`, `SecurityHealthService.exe`, dll.: HIGH dan dibuang; program lain: warning) |
+| 5 | Autostart & Defender | Run keys (termasuk yang point ke fail Hidden+System, dan `MicrosoftUpdate` ke `%APPDATA%\Microsoft\Update\`), scheduled task (termasuk task hidden yang jalankan `Add-MpPreference`), Startup folder; pengecualian Defender untuk `svchost.exe`, `QtsUpdater.exe` dan program sistem lain; tiada antivirus yang hidup (warning); policy yang matikan Defender (`DisableAntiSpyware`, `Real-Time Protection\Disable*`: HIGH dan dibuang; `-Owner Office` = warning); `Debugger` dalam Image File Execution Options pada program keselamatan (`MsMpEng.exe`, `SecurityHealthService.exe`, dll.: HIGH dan dibuang; program lain: warning) |
 | 6 | Fail | SHA-256 dikenali, nama umpan (`Click here to view*`, `Notice*.vhd`, `PDF_XXXXXX_<tarikh>`, `<tarikh>-MYS2026Y...`), payload `eneio64.dat` / `plcc3a.dat`, fail `.vhd`/`.vhdx` lain dalam user folder (warning, kecuali WSL), `hidserv.dll` luar System32, fail Hidden+System, installer Visual C++ palsu |
-| 7 | RMM berkaitan | agent ManageEngine UEMS dari kempen VBS WhatsApp (PC office: warning sahaja; PC sendiri: HIGH dan force remove; juga `-RemoveManageEngine`); program remote lain dari senarai [LOLRMM](https://lolrmm.io) (AnyDesk, TeamViewer, RustDesk, ToDesk, SunLogin, ScreenConnect, dll.: warning sahaja) |
-| 8 | Browser | Chrome/Edge/Brave/Opera/Firefox: extension yang dipaksa pasang guna policy (PC sendiri: HIGH dan dibuang; office/tak pasti: warning), shortcut browser dengan `--load-extension` (HIGH), extension yang dimuat dari folder bukan web store (warning). Kalau PC dijangkiti (ada HIGH), sesi WhatsApp Web (folder IndexedDB `web.whatsapp.com`) dalam semua browser dikuarantin supaya PC ni log keluar; browser ditutup dulu |
+| 7 | RMM berkaitan | agent ManageEngine UEMS dari kempen VBS WhatsApp (HIGH dan force remove kat semua PC; `-Owner Office` = warning sahaja); program remote lain dari senarai [LOLRMM](https://lolrmm.io) (AnyDesk, TeamViewer, RustDesk, ToDesk, SunLogin, ScreenConnect, dll.: warning sahaja) |
+| 8 | Browser | Chrome/Edge/Brave/Opera/Firefox: extension yang dipaksa pasang guna policy (HIGH dan dibuang; `-Owner Office` = warning), shortcut browser dengan `--load-extension` (HIGH), extension yang dimuat dari folder bukan web store (warning). Kalau PC dijangkiti (ada HIGH), sesi WhatsApp Web (folder IndexedDB `web.whatsapp.com`) dalam semua browser dikuarantin supaya PC ni log keluar; browser ditutup dulu |
 | 9 | ABCDoor ([Kaspersky](https://securelist.com/silver-fox-tax-notification-campaign/119575/)) | folder `%LOCALAPPDATA%\appclient` (pythonw `-m appclient`), Run/task `AppClient`, `HKCU\Environment\UserInitMprLogonScript`, `HKCU\Software\CarEmu`, program umpan `Review the file.exe`/`BillReceipt.exe`/`GST Suvidha.exe` dll, sambungan ke IP C2 Silver Fox, dan domain C2 dalam DNS cache (warning) |
 | 10 | Shortcut (SORVEPOTEL) | fail `.lnk` dalam user folder yang jalankan `cmd`/`powershell`/`mshta` dengan arahan tersorok (`-enc`, `for %x in`, `DownloadString`, `IEX`, URL); domain `zapgrande.com` dalam DNS cache |
 | 11 | Sejarah | fail dalam Downloads/Desktop/Documents yang Windows tanda dimuat turun dari `web.whatsapp.com` (program, skrip, VHD/IMG/ISO = HIGH; zip yang dalam dia ada program, skrip atau VHD/IMG/ISO = HIGH dan dikuarantin; zip yang isi dokumen je dibiar, cuma diberi amaran; rar/7z yang tak boleh dibuka = amaran); log Windows Defender 30 hari (virus dijumpai, perlindungan masa nyata dimatikan, pengecualian ditambah: warning); rekod program yang pernah jalan (`PcaAppLaunchDic.txt` Windows 11 dan Prefetch) dengan nama malware dikenali (warning). Sejarah sebelum pembersihan terakhir tak dilapor semula |
