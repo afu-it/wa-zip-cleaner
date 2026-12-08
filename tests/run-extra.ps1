@@ -424,6 +424,9 @@ Check (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'Its server: uems-test\.ex
 Check (-not (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'dummydomain')) 'ManageEngine placeholder server name is hidden'
 Check ($r.Code -eq 3) "warnings-only scan exits 3 (got $($r.Code))"
 # No office question since v132 (AFU, Dec 2026): without -Owner Office the agent is removed on every PC.
+# Earlier -Fix runs (no owner) already removed the forced-extension policy, so plant it again for this check.
+New-Item -Path $polKey -Force | Out-Null
+New-ItemProperty -Path $polKey -Name '1' -Value 'abcdefghijklmnopabcdefghijklmnop;https://example.invalid/update.xml' -Force | Out-Null
 $r = Scan "$env:TEMP\x5.json" -Fix
 Check (Has $r 'Info' 'HIGH' 'ManageEngine') 'ManageEngine is HIGH with no owner given'
 Check (-not (Test-Path $meDir)) 'ManageEngine folder quarantined'
