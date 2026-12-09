@@ -2,3 +2,5 @@
 *.vhd
 *.zip
 samples/
+.DS_Store
+.wrangler/
