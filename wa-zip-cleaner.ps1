@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.08.132'
+$Version = '2026.12.09.133'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -931,7 +931,12 @@ function Get-LolDrivers {
 function Get-LolMatch([string]$path) {
   if (-not $LolDrivers -or -not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
   $h = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
-  if ($h) { $LolDrivers[$h.ToLower()] }
+  if (-not $h) { return $null }
+  $lol = $LolDrivers[$h.ToLower()]
+  # Defender's own KslD.sys is on the list as vulnerable, yet Defender installs and loads it from these two
+  # folders on every up-to-date PC (WAZ-TN9AR, Dec 2026). A signed Microsoft copy there is not the user's to remove.
+  if ($lol -and $lol.kind -ne 'malicious' -and $path -match '(?i)\\(System32\\drivers\\wd|ProgramData\\Microsoft\\Windows Defender\\Platform\\[^\\]+\\Drivers)\\[^\\]+\.sys$' -and (Test-MicrosoftSigned $path)) { return $null }
+  $lol
 }
 
 # HWiNFO (hardware monitor) loads its own signed driver from Temp as HWiNFO64A_<n>.SYS, service HWiNFO_<n>.

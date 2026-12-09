@@ -192,6 +192,9 @@ $vul = New-Object byte[] 4101; (New-Object Random 4).NextBytes($vul); [IO.File]:
 @('sha256,kind,name',
   "$((Get-FileHash "$drvDir\wazlolm.sys").Hash.ToLower()),malicious,test-malicious.sys",
   "$((Get-FileHash "$drvDir\wazlolv.sys").Hash.ToLower()),vulnerable,test-vulnerable.sys") | Set-Content -Encoding ASCII "$env:TEMP\test-lol.csv"
+# Defender's own signed driver listed as vulnerable, as LOLDrivers lists KslD.sys (WAZ-TN9AR): never a finding.
+$wdDrv = "$drvDir\wd\WdFilter.sys"
+if (Test-Path -LiteralPath $wdDrv) { "$((Get-FileHash $wdDrv).Hash.ToLower()),vulnerable,wdfilter.sys" | Add-Content -Encoding ASCII "$env:TEMP\test-lol.csv" }
 $env:WAZIP_TEST_LOLDRIVERS = "$env:TEMP\test-lol.csv"
 # Vulnerable driver renamed in Temp (WAZ-P9WPT) vs one keeping its name; HWiNFO's signed Temp driver (WAZ-N5DZS).
 [IO.File]::WriteAllBytes("$env:TEMP\WazEmbeddedDrv.sys", $vul); [IO.File]::WriteAllBytes("$env:TEMP\test-vulnerable2.sys", $vul)
@@ -285,6 +288,7 @@ Check (Has $r 'File' 'WARN' 'Downloads\\Other\.vhdx$') 'other VHD in user folder
 Check (-not ($r.All | Where-Object { $_.Target -match 'ext4\.vhdx' })) 'WSL ext4.vhdx ignored'
 Check (Has $r 'Service' 'HIGH' '^WazLolMal$' 'LOLDrivers') 'LOLDrivers malicious driver service is HIGH'
 Check (Has $r 'Service' 'WARN' '^WazLolVuln$' 'vulnerable') 'LOLDrivers vulnerable driver service is WARN'
+if (Test-Path -LiteralPath $wdDrv) { Check (-not ($r.All | Where-Object { "$($_.Target) $($_.Detail)" -match '(?i)wdfilter' })) "Defender's own signed driver on the LOLDrivers list is not reported" }
 Check (Has $r 'File' 'HIGH' 'WazEmbeddedDrv\.sys$' 'Renamed vulnerable driver') 'renamed vulnerable driver in Temp is HIGH'
 Check (Has $r 'File' 'WARN' 'test-vulnerable2\.sys$') 'vulnerable driver in Temp keeping its own name stays WARN'
 Check ((Has $r 'File' 'WARN' 'TestVulnerable_win10\.sys$') -and (Has $r 'File' 'WARN' 'TestBox64_win10\.sys$')) 'driver under the same maker name in Temp stays WARN (360 installer)'
