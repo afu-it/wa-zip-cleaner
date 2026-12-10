@@ -954,6 +954,9 @@ $exDir = 'C:\Users\Public\WazExclScan'
 New-Item -ItemType Directory -Force -Path "$exDir\sub" | Out-Null
 Set-Content "$exDir\helper.bat" '@echo hi'
 Set-Content "$exDir\sub\note.vbs" 'WScript.Echo 1'
+# The tool's own copy as run.ps1 leaves it in Temp (WAZ-D25G9) vs a look-alike name without the tool's header.
+Copy-Item -LiteralPath $tool -Destination "$exDir\waz-1a2b3c4d.ps1"
+Set-Content "$exDir\waz-5e6f7a8b.ps1" 'Start-Process calc'
 $exOk = $false
 try { Add-MpPreference -ExclusionPath $exDir -ErrorAction Stop; $exOk = @((Get-MpPreference).ExclusionPath) -contains $exDir } catch { }
 if ($exOk) {
@@ -961,8 +964,11 @@ if ($exOk) {
   Check (Has $rE1 'DefExcl' 'HIGH' 'WazExclScan$' 'helper\.bat') 'excluded user folder holding scripts is HIGH and names them'
   Check (Has $rE1 'File' 'HIGH' 'WazExclScan\\helper\.bat$' 'told to ignore') 'script in the excluded folder is HIGH'
   Check (Has $rE1 'File' 'HIGH' 'WazExclScan\\sub\\note\.vbs$') 'script in a subfolder of the excluded folder is HIGH'
+  Check (-not ($rE1.All | Where-Object { $_.Target -match 'WazExclScan\\waz-1a2b3c4d\.ps1$' })) 'this tool''s own Temp copy in an excluded folder is not a finding'
+  Check (Has $rE1 'File' 'HIGH' 'WazExclScan\\waz-5e6f7a8b\.ps1$') 'waz-named script without the tool header is still HIGH'
   $rE2 = Scan "$env:TEMP\xe2.json" -Fix
   Check (-not (Test-Path "$exDir\helper.bat") -and -not (Test-Path "$exDir\sub\note.vbs")) 'scripts in the excluded folder quarantined'
+  Check (Test-Path "$exDir\waz-1a2b3c4d.ps1") 'this tool''s own copy left in place by -Fix'
   Check (-not (@((Get-MpPreference).ExclusionPath) -contains $exDir)) 'exclusion on the folder removed'
 } else { Write-Host 'SKIP excluded-folder contents: Defender not available' -ForegroundColor Yellow }
 Remove-MpPreference -ExclusionPath $exDir -ErrorAction SilentlyContinue

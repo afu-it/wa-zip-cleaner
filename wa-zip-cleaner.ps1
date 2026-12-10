@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.09.133'
+$Version = '2026.12.10.134'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1542,6 +1542,10 @@ function Scan-DefenderExclusions {
       $ioc = Get-Ioc $f
       if ($ioc -and $ioc.Bad) { Add-Finding 'File' 'HIGH' $f.FullName "Known malware ($($ioc.Name)) in a folder Windows Defender was told to ignore."; $sus += $f; continue }
       if (-not $user) { continue }
+      # This tool itself: run.ps1 saves it as Temp\waz-<8 hex>.ps1 and never deletes it, so a Temp exclusion made it
+      # quarantine its own running copy (WAZ-D25G9). Skipped only when it carries the tool's own header.
+      if ($f.Extension -eq '.ps1' -and ($f.FullName -eq $PSCommandPath -or $f.Name -match '(?i)^waz-[0-9a-f]{8}\.ps1$') -and
+        ((@(Get-Content -LiteralPath $f.FullName -TotalCount 4 -ErrorAction SilentlyContinue) -join ' ') -match 'WA-ZIP Cleaner: scan and clean')) { continue }
       $script = $f.Extension -match '(?i)^\.(vbs|vbe|js|jse|wsf|ps1|bat|cmd|hta)$'
       $bin = $f.Extension -match '(?i)^\.(exe|dll|scr|sys)$'
       if ($script -or ($bin -and (Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Status -ne 'Valid')) {
