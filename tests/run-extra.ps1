@@ -1193,7 +1193,7 @@ if ($ffsOk) {
   Start-Sleep 2
   $rF = Scan "$env:TEMP\xffs.json"
   Check (-not ($rF.All | Where-Object { "$($_.Target)$($_.Detail)" -match 'wazother' })) 'program outside a "<folder>\*" process exclusion is not flagged (WAZ-WTM7R)'
-  Check (-not (Has $rF 'DefExcl' 'HIGH' 'WazFfsTest')) 'a "<folder>\*" process exclusion under Program Files is not called malware'
+  Check (-not (Has $rF 'DefExcl' 'HIGH' 'WazFfsTest' 'malware')) 'a "<folder>\*" process exclusion under Program Files is not called malware (still removed with the rest, v137)'
   Remove-MpPreference -ExclusionProcess $ffsX -ErrorAction SilentlyContinue
 }
 Stop-Process -Id $ffsP.Id -Force -ErrorAction SilentlyContinue
