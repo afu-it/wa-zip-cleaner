@@ -15,6 +15,9 @@ $safeDry = "$env:TEMP\waz-safeauto.txt"
 $uacK = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Set-ItemProperty -LiteralPath $uacK -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord; Set-ItemProperty -LiteralPath $uacK -Name EnableLUA -Value 1 -Type DWord
 $env:WAZIP_TEST_SAFEAUTO_DRY = $safeDry
+# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one (v137).
+$mp0 = Get-MpPreference -ErrorAction SilentlyContinue
+$env:WAZIP_TEST_KEEP_EXCL = (@($mp0.ExclusionPath) + @($mp0.ExclusionProcess) + @($mp0.ExclusionExtension) + @($mp0.ExclusionIpAddress) | Where-Object { $_ }) -join ';'
 $env:WAZIP_TIMING = '1'
 Get-MpComputerStatus -ErrorAction SilentlyContinue | Format-List RealTimeProtectionEnabled, AMRunningMode, OnAccessProtectionEnabled
 $progress = "$env:TEMP\waz-progress.txt"
@@ -974,6 +977,23 @@ if ($exOk) {
 Remove-MpPreference -ExclusionPath $exDir -ErrorAction SilentlyContinue
 Start-Sleep 2
 Remove-Item -LiteralPath $exDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host '=== Every Defender exclusion is removed, not only the malware ones (AFU, Dec 2026) ===' -ForegroundColor Cyan
+$swOk = $false
+try { Add-MpPreference -ExclusionPath 'C:\WazPlainExcl' -ExclusionProcess 'wazplain.exe' -ExclusionExtension '.wazx' -ErrorAction Stop; $swOk = $true } catch { }
+if ($swOk) {
+  $rS0 = Scan "$env:TEMP\xsw0.json" -Owner Office
+  Check (Has $rS0 'DefExcl' 'WARN' '^Path\|C:\\WazPlainExcl$') 'office PC keeps a plain exclusion as a warning'
+  $rS1 = Scan "$env:TEMP\xsw1.json"
+  Check (Has $rS1 'DefExcl' 'HIGH' '^Path\|C:\\WazPlainExcl$' 'removes every exclusion') 'plain folder exclusion is listed for removal'
+  Check (Has $rS1 'DefExcl' 'HIGH' '^Process\|wazplain\.exe$') 'plain program exclusion is listed for removal'
+  Check (Has $rS1 'DefExcl' 'HIGH' '^Extension\|\.wazx$') 'file-type exclusion is listed for removal'
+  $rS2 = Scan "$env:TEMP\xsw2.json" -Fix
+  $mpS = Get-MpPreference
+  Check (-not (@($mpS.ExclusionPath) -contains 'C:\WazPlainExcl') -and -not (@($mpS.ExclusionProcess) -contains 'wazplain.exe') -and -not (@($mpS.ExclusionExtension) -contains '.wazx')) 'every plain exclusion removed by -Fix'
+  Check ($env:WAZIP_TEST_KEEP_EXCL -eq '' -or @($env:WAZIP_TEST_KEEP_EXCL -split ';' | Where-Object { $_ -and -not (@($mpS.ExclusionPath) + @($mpS.ExclusionProcess) -contains $_) }).Count -eq 0) "runner's own exclusions kept ($env:WAZIP_TEST_KEEP_EXCL)"
+} else { Write-Host 'SKIP exclusion sweep: Defender not available' -ForegroundColor Yellow }
+Remove-MpPreference -ExclusionPath 'C:\WazPlainExcl' -ExclusionProcess 'wazplain.exe' -ExclusionExtension '.wazx' -ErrorAction SilentlyContinue
 
 Write-Host '=== TankRAT / Overlord (LHDN and Penyata Akaun lures) ===' -ForegroundColor Cyan
 $tc = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer\thumbcache_a1b2c3d4'

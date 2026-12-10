@@ -10,6 +10,9 @@ $env:WAZIP_NO_PROMPT = '1'
 $uacK = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Set-ItemProperty -LiteralPath $uacK -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord; Set-ItemProperty -LiteralPath $uacK -Name EnableLUA -Value 1 -Type DWord
 $env:WAZIP_TEST_SAFEAUTO_DRY = "$env:TEMP\waz-safeauto-e2e.txt"
+# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one (v137).
+$mp0 = Get-MpPreference -ErrorAction SilentlyContinue
+$env:WAZIP_TEST_KEEP_EXCL = (@($mp0.ExclusionPath) + @($mp0.ExclusionProcess) + @($mp0.ExclusionExtension) + @($mp0.ExclusionIpAddress) | Where-Object { $_ }) -join ';'
 function Check($ok, $msg) {
   if ($ok) { Write-Host "PASS $msg" -ForegroundColor Green } else { Write-Host "FAIL $msg" -ForegroundColor Red; $script:fail++ }
 }

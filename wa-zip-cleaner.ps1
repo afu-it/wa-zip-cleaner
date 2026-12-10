@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.10.136'
+$Version = '2026.12.10.137'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1488,6 +1488,8 @@ function Scan-DefenderExclusions {
   # Huorong (2026): the AV killer excludes every drive. Build machines often skip C:\ and D:\, so it takes three
   # drives, or the system drive together with cmd/powershell/wscript, before it counts.
   $driveRx = '^[A-Za-z]:\\?$'
+  # Test runners keep their own exclusions (whole drives), or every later scan would be slowed by Defender.
+  $keepExcl = @("$env:WAZIP_TEST_KEEP_EXCL" -split ';' | Where-Object { $_ })
   $pk = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths'
   $pnames = if (Test-Path -LiteralPath $pk) { @((Get-Item -LiteralPath $pk).GetValueNames()) } else { @() }
   $roots = @(@($pnames) + @($mp.ExclusionPath) | Where-Object { $_ -match $driveRx } | ForEach-Object { $_.Substring(0, 1).ToUpper() } | Sort-Object -Unique)
@@ -1500,6 +1502,9 @@ function Scan-DefenderExclusions {
       $policy[$n] = $true
       $bad = if ($kind -eq 'Processes') { Test-ExclProcBad $n } else { $n -match '(?i)\\AppData\\Roaming\\Microsoft\\Update' -or $n -match $PersistRegex -or $n -match $ExclPathBadRegex -or (& $badRoot $n) }
       if ($bad) { Add-Finding 'RegValue' 'HIGH' "$k|$n" 'Windows Defender policy told to ignore this (malware hiding from antivirus).' }
+      elseif ($Owner -ne 'Office' -and $keepExcl -notcontains $n) {
+        Add-Finding 'RegValue' 'HIGH' "$k|$n" 'Windows Defender policy told to skip this. This tool removes every exclusion so Defender checks the whole PC again.' @{ Tidy = $true; Sweep = $true }
+      }
     }
   }
   if (-not $mp) { return }
@@ -1518,6 +1523,18 @@ function Scan-DefenderExclusions {
       Add-Finding 'DefExcl' 'HIGH' "Path|$v" 'Windows Defender told to skip this user folder, together with cmd/powershell/wscript (malware hiding from antivirus).' @{ Type = 'Path'; Value = $v }
     } elseif ($v -match '(?i)^[a-z]:\\Users\\|%(APPDATA|LOCALAPPDATA|TEMP|USERPROFILE)%') {
       Add-Finding 'DefExcl' 'WARN' "Path|$v" 'Windows Defender skips this user folder. Remove the exclusion unless you added it yourself.' @{ Type = 'Path'; Value = $v }
+    }
+  }
+  # AFU (Dec 2026): every other exclusion goes too, so the PC is safe right after the clean-up: Defender checks
+  # everything again. Not proof of malware (Tidy); an office PC keeps them as a warning for its IT. -Restore puts them back.
+  $sweepSev = if ($Owner -eq 'Office') { 'WARN' } else { 'HIGH' }
+  foreach ($pair in @(@('Process', $mp.ExclusionProcess), @('Path', $mp.ExclusionPath), @('Extension', $mp.ExclusionExtension), @('IpAddress', $mp.ExclusionIpAddress))) {
+    foreach ($v in @($pair[1]) | Where-Object { $_ -and -not $policy[$_] -and $keepExcl -notcontains $_ }) {
+      $t = "$($pair[0])|$v"
+      $old = $Findings | Where-Object { $_.Kind -eq 'DefExcl' -and $_.Target -eq $t } | Select-Object -First 1
+      if ($old) { if ($old.Severity -eq 'WARN' -and $sweepSev -eq 'HIGH') { $old.Severity = 'HIGH'; $old.Extra.Tidy = $true }; continue }
+      $crack = if ($v -match $CrackRx) { ' Made by a Windows activation crack (KMS).' } else { '' }
+      Add-Finding 'DefExcl' $sweepSev $t "Windows Defender told to skip this $($pair[0].ToLower()).$crack This tool removes every exclusion so Defender checks the whole PC again (-Restore puts it back)." @{ Type = $pair[0]; Value = $v; Tidy = $true; Sweep = $true }
     }
   }
   # Look inside every excluded folder (victim report, Nov 2026: AppData\Local\Microsoft\Windows\Caches and
@@ -1558,7 +1575,7 @@ function Scan-DefenderExclusions {
     $names = (@($sus | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', ')
     if ($sus.Count -and $user -and -not $policy[$v]) {
       $d = "Antivirus told to ignore a folder that holds programs: $names$(if ($sus.Count -gt 5) { ', ...' }). Malware hides here so Windows Defender skips it."
-      if ($f0) { $f0.Severity = 'HIGH'; $f0.Detail = $d } else { Add-Finding 'DefExcl' 'HIGH' "Path|$v" $d @{ Type = 'Path'; Value = $v } }
+      if ($f0) { $f0.Severity = 'HIGH'; $f0.Detail = $d; $f0.Extra.Tidy = $false; $f0.Extra.Sweep = $false } else { Add-Finding 'DefExcl' 'HIGH' "Path|$v" $d @{ Type = 'Path'; Value = $v } }
     } elseif ($f0 -and $files.Count) {
       $f0.Detail += " It holds $($files.Count) program file(s), none flagged."
     }
@@ -2747,11 +2764,15 @@ function Invoke-Fix($qdir) {
         }
         'DefExcl' {
           try {
-            if ($f.Extra.Type -eq 'Process') { Remove-MpPreference -ExclusionProcess $f.Extra.Value -ErrorAction Stop }
-            else { Remove-MpPreference -ExclusionPath $f.Extra.Value -ErrorAction Stop }
+            switch ($f.Extra.Type) {
+              'Process' { Remove-MpPreference -ExclusionProcess $f.Extra.Value -ErrorAction Stop }
+              'Extension' { Remove-MpPreference -ExclusionExtension $f.Extra.Value -ErrorAction Stop }
+              'IpAddress' { Remove-MpPreference -ExclusionIpAddress $f.Extra.Value -ErrorAction Stop }
+              default { Remove-MpPreference -ExclusionPath $f.Extra.Value -ErrorAction Stop }
+            }
           } catch {
             # Defender sometimes refuses with "0x%1!x!"; the exclusion still lives as a plain registry value.
-            $ek = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions\' + $(if ($f.Extra.Type -eq 'Process') { 'Processes' } else { 'Paths' })
+            $ek = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions\' + $(switch ($f.Extra.Type) { 'Process' { 'Processes' } 'Extension' { 'Extensions' } 'IpAddress' { 'IpAddresses' } default { 'Paths' } })
             try { Remove-ItemProperty -LiteralPath $ek -Name $f.Extra.Value -ErrorAction Stop }
             catch { $script:DefExclLeft += $f.Extra.Value; throw }
           }
@@ -2971,7 +2992,12 @@ function Invoke-Restore($mf) {
       }
       'Reg'  { & reg.exe import $it.Backup | Out-Null; Say "  Registry dipulih: $($it.Target)" "  Registry restored: $($it.Target)" Green }
       'DefExcl' {
-        if ($it.Type -eq 'Process') { Add-MpPreference -ExclusionProcess $it.Value } else { Add-MpPreference -ExclusionPath $it.Value }
+        switch ($it.Type) {
+          'Process' { Add-MpPreference -ExclusionProcess $it.Value }
+          'Extension' { Add-MpPreference -ExclusionExtension $it.Value }
+          'IpAddress' { Add-MpPreference -ExclusionIpAddress $it.Value }
+          default { Add-MpPreference -ExclusionPath $it.Value }
+        }
         Say "  Pengecualian Defender dipulih: $($it.Value)" "  Defender exclusion restored: $($it.Value)" Green
       }
       'Cert' { Import-Certificate -FilePath $it.Backup -CertStoreLocation Cert:\LocalMachine\Root | Out-Null; Say "  Sijil dipulih: $($it.Target)" "  Certificate restored: $($it.Target)" Green }
@@ -3608,7 +3634,7 @@ if ($IpgHigh) { Add-IpGuardRemoval }
 # as infected; on its own it is a setting to fix (Tidy), not proof of malware.
 $uacPol = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
 if ($uacPol -and ($uacPol.ConsentPromptBehaviorAdmin -eq 0 -or $uacPol.EnableLUA -eq 0)) {
-  $uacSign = @($Findings | Where-Object { ($_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession') -or $_.Kind -eq 'DefExcl' -or
+  $uacSign = @($Findings | Where-Object { ($_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession') -or ($_.Kind -eq 'DefExcl' -and -not $_.Extra.Sweep) -or
     "$($_.Target)" -match '^Remote-control program:|ManageEngine' } | Select-Object -First 1)
   if ($uacSign.Count) {
     Add-Finding 'Info' 'HIGH' 'Admin permission prompt is switched off' "Switched off on a PC that also shows other signs of attack ($($uacSign[0].Target)). The WhatsApp VBS campaign and ValleyRAT switch it off before installing their programs. Typing Y turns it back on (restart afterwards)."
@@ -3839,7 +3865,7 @@ if ($infected.Count) {
         "Windows would not let the tool remove these antivirus exclusions: $($script:DefExclLeft -join ', '). Remove them yourself: Windows Security > Virus & threat protection > Manage settings > Exclusions > Add or remove exclusions > click each one > Remove. Then restart and run this tool again." Red
   }
   # Only real exclusions: a plain 'Defender detected' finding means Defender did see it (WAZ-CD9VY, Nov 2026).
-  $exclF = @($Findings | Where-Object { $_.Kind -eq 'DefExcl' -or $_.Detail -match 'told to ignore' -or $_.Target -match '^Defender exclusion added' })
+  $exclF = @($Findings | Where-Object { ($_.Kind -eq 'DefExcl' -and -not $_.Extra.Sweep) -or $_.Detail -match 'told to ignore' -or $_.Target -match '^Defender exclusion added' })
   # Exclusions made by a Windows/Office crack are not the malware's doing (WAZ-EZJDZ, Nov 2026: only KMSAuto ones).
   if ($exclF.Count -and -not @($exclF | Where-Object { "$($_.Target)" -notmatch $CrackRx }).Count) {
     Say 'Pengecualian antivirus ni dibuat oleh alat crack Windows/Office (contoh KMSAuto), bukan malware ZIP WhatsApp. Alat crack selalu bawa virus, jadi lebih selamat buang pengecualian tu dan guna Windows/Office yang sah.' `
