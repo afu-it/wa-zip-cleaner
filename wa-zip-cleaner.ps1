@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.10.134'
+$Version = '2026.12.10.135'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -764,6 +764,9 @@ function Test-HideImage([string]$p) {
   if ($p -match '(?i)\\Users\\Public\\Libraries\\') { return $true }
   $dir = $p.Substring(0, [Math]::Max(0, $p.LastIndexOf('\')))
   foreach ($seg in @($dir -split '\\')) { if ($seg -match $SymNameRegex) { return $true } }
+  # The file itself named with symbols in Temp or AppData (WAZ-RJFPZ, Dec 2026: RedCastle RCFlCtrl driver loaded
+  # hundreds of times from Temp\~157453393147`~`&=!&+%4 after the attacker's ManageEngine; v133 only warned).
+  if ($p -match '(?i)\\(Temp|AppData)\\' -and (Split-Path $p -Leaf) -match $SymNameRegex) { return $true }
   [bool]($p -match '(?i)\\System32\\drivers\\[^\\.]+$')
 }
 # The folder that is quarantined as one piece: the top folder under Public\Libraries (which normally holds no

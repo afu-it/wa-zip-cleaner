@@ -1977,6 +1977,18 @@ Check (-not (Test-Path -LiteralPath $pubSym)) 'whole Public symbol folder quaran
 Check ($sd -match 'safeauto .*again and again') "antivirus killer reinstalled again and again goes to Safe Mode ($("$sd".Trim()))"
 Stop-Process -Id $pP.Id -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $pubSym, $qW, $safeDry -Recurse -Force -ErrorAction SilentlyContinue
+# Driver file named with symbols straight in Temp, installed and deleted again (WAZ-RJFPZ: RCFlCtrl).
+$tmpSym = Join-Path $env:TEMP '~157453393147`~`&=!&+%4'
+Set-Content -LiteralPath $tmpSym 'driver stand-in'
+foreach ($i in 1..3) {
+  & sc.exe create WazTempSymDrv type= kernel start= demand binPath= $tmpSym | Out-Null
+  & sc.exe delete WazTempSymDrv | Out-Null
+}
+Start-Sleep 2
+$rT = Scan "$env:TEMP\xw2.json" -Fix -Root $qW
+Check (Has $rT 'File' 'HIGH' ([regex]::Escape($tmpSym) + '$') 'installed as a service') 'symbol-named driver file in Temp installed as a service is HIGH'
+Check (-not (Test-Path -LiteralPath $tmpSym)) 'symbol-named Temp driver file quarantined'
+Remove-Item -LiteralPath $tmpSym, $qW, $safeDry -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ''
