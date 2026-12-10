@@ -1515,6 +1515,12 @@ $hdDll = "$hdDir\wazhidden1.dll"; Set-Content $hdDll 'dummy'
 (Get-Item -LiteralPath $hdDll -Force).Attributes = 'Hidden, System'
 $rHs1 = Scan "$env:TEMP\xhs1.json"
 Check (Has $rHs1 'File' 'WARN' 'WazHiddenKit\\wazhidden1\.dll$' 'Hidden\+System') 'Hidden+System DLL in Downloads alone stays WARN'
+# An earlier -Fix found it but could not remove it (locked): HIGH even with nothing else left (WAZ-CM3AU -> TCKWD).
+$hsMf = "$q\20261210-000000"; New-Item -ItemType Directory -Force -Path $hsMf | Out-Null
+ConvertTo-Json @(@{ Kind = 'Failed'; Target = $hdDll; Item = 'File'; Error = 'Access to the path is denied.' }) | Set-Content -Encoding ASCII "$hsMf\manifest.json"
+$rHs1b = Scan "$env:TEMP\xhs1b.json"
+Check (Has $rHs1b 'File' 'HIGH' 'WazHiddenKit\\wazhidden1\.dll$' 'could not remove') 'file an earlier -Fix failed to remove stays HIGH on its own'
+Remove-Item -LiteralPath $hsMf -Recurse -Force -ErrorAction SilentlyContinue
 $kv2 = "$env:TEMP\KV5E6F7A8B.sys"; Set-Content $kv2 'driver stand-in'
 $rHs2 = Scan "$env:TEMP\xhs2.json"
 Check (Has $rHs2 'File' 'HIGH' 'WazHiddenKit\\wazhidden1\.dll$' 'other malware') 'Hidden+System DLL in Downloads is HIGH when other malware is on the PC'

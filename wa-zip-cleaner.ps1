@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.10.135'
+$Version = '2026.12.10.136'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -3517,6 +3517,20 @@ if ($hsOther.Count) {
   $Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'WARN' -and "$($_.Detail)" -like 'Hidden+System program in a user folder*' } | ForEach-Object {
     $_.Severity = 'HIGH'
     $_.Detail = "Hidden+System program in a user folder on a PC with other malware ($($hsOther[0].Kind): $($hsOther[0].Target)). It can put the malware back after a clean-up."
+  }
+}
+# What an earlier -Fix (last 30 days) found as malware but could not remove stays HIGH once the rest is gone
+# (WAZ-CM3AU -> TCKWD, Dec 2026: two locked Hidden+System VSPMsg.dll hosts in ProgramData\EdgeUpdate dropped to WARN).
+$failedBefore = @{}
+Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) } | ForEach-Object {
+  foreach ($m in @(try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { })) {
+    if ($m.Kind -eq 'Failed' -and $m.Target) { $failedBefore["$($m.Target)".ToLower()] = $true }
+  }
+}
+if ($failedBefore.Count) {
+  $Findings | Where-Object { $_.Severity -eq 'WARN' -and $_.Kind -ne 'Info' -and $failedBefore["$($_.Target)".ToLower()] } | ForEach-Object {
+    $_.Severity = 'HIGH'
+    $_.Detail = "$($_.Detail) An earlier clean-up on this PC found it as malware but could not remove it (it was in use), so it is removed now."
   }
 }
 
