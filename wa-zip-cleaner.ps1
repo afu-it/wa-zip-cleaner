@@ -1397,6 +1397,7 @@ function Scan-WindowsResources {
 # has no Security Center, and Safe Mode does not start it, so both skip the check. AFU (WAZ-YCZFN, Dec 2026): on a
 # personal PC Y switches Defender's real-time protection back on (HIGH Tidy, like the admin prompt); office PCs keep
 # a warning, since company IT may run another antivirus. A PC without the Defender service gets the repair instead.
+# Windows Server stays a warning too (Server 2025 reports Defender off through Security Center; servers often run so).
 function Scan-AntivirusOff {
   Scan-DefenderPolicyOff
   Scan-IfeoHijack
@@ -1417,7 +1418,8 @@ function Scan-AntivirusOff {
     $names = (@($av | ForEach-Object { $_.displayName }) | Select-Object -Unique) -join ', '
     if (-not $names) { $names = 'none' }
     $avWhy = "Windows Security reports no antivirus with real-time protection on (installed: $names; Defender service: $(if ($wdState) { $wdState } else { 'missing' })). Malware switches antivirus off before installing itself."
-    if ($wdState -and $Owner -ne 'Office') {
+    $client = $env:WAZIP_TEST_AVSTATE -or [int](Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).ProductType -eq 1
+    if ($wdState -and $Owner -ne 'Office' -and $client) {
       Add-Finding 'Info' 'HIGH' 'No antivirus is switched on' "$avWhy This tool switches Windows Defender back on: type Y." @{ Tidy = $true; DefOn = $true }
     } else {
       Add-Finding 'Info' 'WARN' 'No antivirus is switched on' "$avWhy Turn it back on: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On, then run a Full scan."
@@ -3734,7 +3736,7 @@ foreach ($f in $Findings | Where-Object Severity -ne 'OLD') {
   Write-Host '  ' -NoNewline
   Write-Host " $t " -ForegroundColor $fg -BackgroundColor $bg -NoNewline
   Write-Host (" {0}: {1}" -f $f.Kind, $f.Target) -ForegroundColor $c
-  if ($f.Severity -eq 'WARN' -and ($h = Get-WarnHelp $f)) {
+  if (($f.Severity -eq 'WARN' -or ($f.Kind -eq 'Info' -and $f.Extra.Tidy)) -and ($h = Get-WarnHelp $f)) {
     Write-Host ("        Maksud: {0}" -f $h[1]) -ForegroundColor White
     Write-Host ("        Buat:   {0}" -f $h[2]) -ForegroundColor Cyan
   }
