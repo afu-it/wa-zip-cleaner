@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.10.137'
+$Version = '2026.12.11.138'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -651,7 +651,7 @@ $WarnHelp = @(
   ,@('Attacker server looked up', 'PC ni pernah cuba hubungi server penggodam baru-baru ini.', 'Anggap PC dijangkiti. Tukar kata laluan guna telefon. Paling selamat: backup dokumen dan format.')
   ,@('Windows Update is disabled', 'Windows Update dimatikan. Malware buat ni supaya Windows tak dapat pembaikan keselamatan.', 'Kalau bukan anda yang matikan: taip services.msc dalam carian > Windows Update > Startup type: Manual > OK.')
   ,@('Debugger hijack:', 'Bila program ni dibuka, Windows disuruh jalankan program lain. Program yang betul (contoh Process Explorer) boleh buat ni, tapi malware pun guna cara ni untuk sekat atau ganti program.', 'Kalau anda tak tetapkan sendiri: hantar screenshot kepada orang IT untuk buang tetapan ni.')
-  ,@('No antivirus is switched on', 'Tiada antivirus yang hidup di PC ni. Malware matikan antivirus dulu sebelum pasang dirinya.', 'Windows Security > Virus & threat protection > Manage settings > Real-time protection: On. Lepas tu buat Full scan. Kalau tak boleh hidupkan, hantar screenshot kepada orang IT.')
+  ,@('No antivirus is switched on', 'Tiada antivirus yang hidup di PC ni. Malware matikan antivirus dulu sebelum pasang dirinya.', 'Taip Y bila ditanya: tool hidupkan semula Windows Defender. Atau buat sendiri: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On. Lepas tu buat Full scan.')
   ,@('switched off by policy', 'Ada tetapan (policy) yang paksa Windows Defender mati, walaupun lepas restart. Malware buat ni supaya antivirus tak hidup semula.', 'Kalau bukan IT office yang tetapkan: hantar screenshot kepada orang IT untuk buang tetapan ni, kemudian restart.')
   ,@('Blocklist is OFF', 'Perlindungan Windows yang sekat driver bahaya dimatikan.', 'Windows Security > Device security > Core isolation details > hidupkan Microsoft Vulnerable Driver Blocklist > restart.')
   ,@('DefExcl', 'Antivirus disuruh abaikan folder ni, jadi fail dalam tu tak diperiksa.', 'Kalau bukan anda yang tetapkan: Windows Security > Virus & threat protection > Manage settings > Exclusions > Remove.')
@@ -1394,8 +1394,9 @@ function Scan-WindowsResources {
 
 # No antivirus switched on (WAZ-LD2EW, Nov 2026: Defender was off and nothing else was registered). Security Center
 # lists every antivirus with a state; bits 12-15 of productState are 1 when real-time protection is on. Windows Server
-# has no Security Center, and Safe Mode does not start it, so both skip the check. WARN only: some PCs turn Defender
-# off on purpose (game boosters, IT policy).
+# has no Security Center, and Safe Mode does not start it, so both skip the check. AFU (WAZ-YCZFN, Dec 2026): on a
+# personal PC Y switches Defender's real-time protection back on (HIGH Tidy, like the admin prompt); office PCs keep
+# a warning, since company IT may run another antivirus. A PC without the Defender service gets the repair instead.
 function Scan-AntivirusOff {
   Scan-DefenderPolicyOff
   Scan-IfeoHijack
@@ -1415,7 +1416,12 @@ function Scan-AntivirusOff {
   if ($null -ne $av -and -not $on.Count) {
     $names = (@($av | ForEach-Object { $_.displayName }) | Select-Object -Unique) -join ', '
     if (-not $names) { $names = 'none' }
-    Add-Finding 'Info' 'WARN' 'No antivirus is switched on' "Windows Security reports no antivirus with real-time protection on (installed: $names; Defender service: $(if ($wdState) { $wdState } else { 'missing' })). Malware switches antivirus off before installing itself. Turn it back on: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On, then run a Full scan."
+    $avWhy = "Windows Security reports no antivirus with real-time protection on (installed: $names; Defender service: $(if ($wdState) { $wdState } else { 'missing' })). Malware switches antivirus off before installing itself."
+    if ($wdState -and $Owner -ne 'Office') {
+      Add-Finding 'Info' 'HIGH' 'No antivirus is switched on' "$avWhy This tool switches Windows Defender back on: type Y." @{ Tidy = $true; DefOn = $true }
+    } else {
+      Add-Finding 'Info' 'WARN' 'No antivirus is switched on' "$avWhy Turn it back on: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On, then run a Full scan."
+    }
     # No Defender service at all (WAZ-EM38E, Nov 2026: Windows 10 1703 with Update off): nothing to switch on.
     # The end of the run offers a Windows repair that puts Defender back.
     if (-not $wdState) { $script:DefMissing = $true }
@@ -2897,6 +2903,26 @@ function Invoke-Fix($qdir) {
       Say '  Tetingkap kebenaran admin (UAC) dihidupkan semula. Restart PC supaya berkesan.' '  The admin permission prompt (UAC) is switched back on. Restart the PC for it to take effect.' Green
       if ($lua -eq 0) { Say '  UAC tadi dimatikan sepenuhnya, jadi WAJIB restart PC.' '  UAC was fully off, so a restart is required.' Yellow }
     } catch { Say "  GAGAL hidupkan semula UAC: $($_.Exception.Message)" '  FAILED to turn UAC back on.' Red }
+  }
+  # No antivirus on (personal PC): switch Defender's real-time protection back on, after the Defender-off policies
+  # above are gone. Tamper Protection or another antivirus can refuse it; then Windows Security opens on the switch.
+  if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.DefOn }) {
+    $test = $env:WAZIP_TEST_DEFON
+    $rtOn = $false
+    if ($test) { Set-Content -LiteralPath $test -Value 'Set-MpPreference -DisableRealtimeMonitoring $false'; $rtOn = $true }
+    else {
+      try { Start-Service -Name WinDefend -ErrorAction SilentlyContinue } catch {}
+      try { Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -ErrorAction Stop } catch {}
+      Start-Sleep -Seconds 3
+      try { $rtOn = [bool](Get-MpComputerStatus -ErrorAction Stop).RealTimeProtectionEnabled } catch {}
+    }
+    if ($rtOn) {
+      $log.Add(@{ Kind = 'DefOn'; Target = 'Windows Defender real-time protection' })
+      Say '  Antivirus Windows Defender dihidupkan semula (Real-time protection: On).' '  Windows Defender antivirus is switched back on (Real-time protection: On).' Green
+    } else {
+      Say '  GAGAL hidupkan Windows Defender sendiri. Windows Security dibuka: tekan suis Real-time protection jadi On.' '  FAILED to switch Windows Defender on by itself. Windows Security is open: turn the Real-time protection switch On.' Red
+      if (-not $env:WAZIP_NO_PROMPT) { try { Start-Process 'windowsdefender://threatsettings' -ErrorAction Stop } catch {} }
+    }
   }
   # Firewall that blocks all outgoing, set by the attacker (HIGH only then): back to the Windows default (allow).
   # Written to the registry as well, because the firewall service does not run in Safe Mode.

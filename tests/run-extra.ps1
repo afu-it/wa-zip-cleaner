@@ -1888,10 +1888,14 @@ $rtHad = Test-Path -LiteralPath $rtKey
 $rtOld = (Get-ItemProperty -LiteralPath $rtKey -ErrorAction SilentlyContinue).DisableRealtimeMonitoring
 New-Item -Path $rtKey -Force | Out-Null
 New-ItemProperty -Path $rtKey -Name DisableRealtimeMonitoring -Value 1 -PropertyType DWord -Force | Out-Null
+# v138: Y switches Defender back on; the hook records the call instead, so the runner's Defender is left alone.
+$defOn = "$env:TEMP\xdefon.txt"; Remove-Item -LiteralPath $defOn -Force -ErrorAction SilentlyContinue; $env:WAZIP_TEST_DEFON = $defOn
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472;Other AV=266240'
 $rAv2 = Scan "$env:TEMP\xav2.json" -Owner Office
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=397568'; $env:WAZIP_TEST_WINDEFEND = 'Stopped'
 $rAv3 = Scan "$env:TEMP\xav3.json"
+$env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472'
+$rAv5 = Scan "$env:TEMP\xav5.json" -Owner Office
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472'; Remove-Item Env:\WAZIP_TEST_WINDEFEND
 # Defender service missing (WAZ-EM38E): the run offers the Windows repair and removes the Defender-off policies first.
 $env:WAZIP_TEST_AVSTATE = 'none'; $env:WAZIP_TEST_WINDEFEND = 'missing'; $defPlan = "$env:TEMP\xdefrepair.txt"; $env:WAZIP_TEST_DEFREPAIR = $defPlan
@@ -1913,6 +1917,8 @@ New-ItemProperty -Path "$ifeo\wazifeotest.exe" -Name Debugger -Value 'C:\Tools\p
 $qAv = 'C:\WAZipQuarantineAv'
 $rAv = Scan "$env:TEMP\xav1.json" -Fix -Owner Personal -Root $qAv -Out "$env:TEMP\xav1.out"
 $rtLeft = (Get-ItemProperty -LiteralPath $rtKey -ErrorAction SilentlyContinue).DisableRealtimeMonitoring
+$defOnPlan = if (Test-Path $defOn) { Get-Content -Raw $defOn } else { '' }
+Remove-Item Env:\WAZIP_TEST_DEFON; Remove-Item -LiteralPath $defOn -Force -ErrorAction SilentlyContinue
 $ifeoLeft = (Get-ItemProperty -LiteralPath "$ifeo\SecurityHealthSystray.exe" -ErrorAction SilentlyContinue).Debugger
 Remove-Item -LiteralPath "$ifeo\SecurityHealthSystray.exe", "$ifeo\wazifeotest.exe" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:\WAZIP_TEST_AVSTATE
@@ -1920,7 +1926,10 @@ if (-not $rtHad) { Remove-Item -LiteralPath $rtKey -Force -ErrorAction SilentlyC
 elseif ($null -eq $rtOld) { Remove-ItemProperty -LiteralPath $rtKey -Name DisableRealtimeMonitoring -ErrorAction SilentlyContinue }
 else { Set-ItemProperty -LiteralPath $rtKey -Name DisableRealtimeMonitoring -Value $rtOld }
 Remove-Item -LiteralPath $qAv -Recurse -Force -ErrorAction SilentlyContinue
-Check (Has $rAv 'Info' 'WARN' '^No antivirus is switched on$' 'installed: Windows Defender;') 'no antivirus switched on is WARN'
+Check (Has $rAv 'Info' 'HIGH' '^No antivirus is switched on$' 'switches Windows Defender back on') 'no antivirus switched on is HIGH on a personal PC (v138)'
+Check ($defOnPlan -match 'DisableRealtimeMonitoring \$false') "Fix switches Defender real-time protection back on ($("$defOnPlan".Trim()))"
+Check ((Get-Content -Raw "$env:TEMP\xav1.out") -match 'Antivirus Windows Defender dihidupkan semula') 'Fix says Defender is back on'
+Check (Has $rAv5 'Info' 'WARN' '^No antivirus is switched on$' 'Real-time protection: On') 'no antivirus switched on stays a warning on an office PC'
 Check (Has $rAv 'RegValue' 'HIGH' 'Real-Time Protection\|DisableRealtimeMonitoring$' 'switched off by policy') 'Defender switched off by policy is HIGH on a personal PC'
 Check ($null -eq $rtLeft) 'Fix removes the policy that switches Defender off'
 Check ((Get-Content -Raw "$env:TEMP\xav1.out") -match 'Maksud: Tiada antivirus yang hidup') 'antivirus-off warning explained in plain Malay'
@@ -1931,7 +1940,7 @@ Check ((Get-Content -Raw "$env:TEMP\xav1.out") -notmatch 'GAGAL RegValue') 'debu
 Check (Has $rAv 'RegValue' 'WARN' 'wazifeotest\.exe\|Debugger$' 'procexp64') 'debugger on another program is only a warning'
 Check (Has $rAv2 'Info' 'WARN' '^Windows Defender is switched off by policy$' 'DisableRealtimeMonitoring') 'Defender policy on an office PC is only a warning'
 Check (-not ($rAv2.All | Where-Object { $_.Target -eq 'No antivirus is switched on' })) 'no warning when another antivirus is on'
-Check (Has $rAv3 'Info' 'WARN' '^No antivirus is switched on$' 'Defender service: Stopped') 'Defender listed as on but its service stopped is WARN'
+Check (Has $rAv3 'Info' 'HIGH' '^No antivirus is switched on$' 'Defender service: Stopped') 'Defender listed as on but its service stopped is HIGH (v138)'
 
 Write-Host '=== Step errors, Defender exclusions from the registry, vendor disk, report names ===' -ForegroundColor Cyan
 $mpOk = $false; try { Add-MpPreference -ExclusionProcess 'QtsUpdater.exe' -ErrorAction Stop; $mpOk = $true } catch {}
