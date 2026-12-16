@@ -359,6 +359,10 @@ Check ($repEntries.ContainsKey('summary.json') -and $repEntries.ContainsKey('sca
 $repSum = $null; try { $repSum = $repEntries['summary.json'] | ConvertFrom-Json } catch {}
 Check ($repSum -and $repSum.version -and $repSum.counts.high -gt 0 -and @($repSum.findings).Count -gt 0) 'report summary has version, counts and findings'
 Check ($repSum -and @($repSum.c2) -contains '127.77.0.1') 'report summary lists the attacker server'
+$mGuid = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid
+$pcWant = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("waz-pcid-v1|$mGuid"))[0..5] | ForEach-Object { $_.ToString('x2') })
+Check ($repSum -and $repSum.pcId -eq $pcWant -and $repSum.pcId -match '^[0-9a-f]{12}$') "report carries the anonymous PC code ($($repSum.pcId))"
+Check ($mGuid -and ($repEntries.Values | Out-String) -notmatch [regex]::Escape($mGuid)) 'report never holds the raw Windows machine ID'
 Check ($repSum -and @($repSum.findings | Where-Object { $_.type -eq 'Process' -and $_.parent }).Count -gt 0) 'report shows which program started a bad process'
 Check ($repSum -and @($repSum.findings | Where-Object { $_.type -eq 'File' -and $_.sha256 -match '^[0-9a-f]{64}$' -and $_.size -gt 0 }).Count -gt 0) 'report lists SHA-256 and size of found files'
 $lolvSha = (Get-FileHash "$drvDir\wazlolv.sys").Hash.ToLower()

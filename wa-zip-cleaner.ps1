@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.142'
+$Version = '2026.12.16.143'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -3280,6 +3280,16 @@ function Get-ReportTimeline {
   }
   $out.ToString()
 }
+function Get-PcId {
+  # Anonymous PC code: a one-way hash of Windows' random MachineGuid, so repeat reports from one PC
+  # can be grouped without naming the PC or its owner (Dec 2026: re-runs made the PC count guesswork).
+  try {
+    $g = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction Stop).MachineGuid
+    $b = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("waz-pcid-v1|$g"))
+    -join ($b[0..5] | ForEach-Object { $_.ToString('x2') })
+  } catch { 'unknown' }
+}
+
 function New-WazReport([string]$dest) {
   $tmp = Join-Path $env:TEMP ('waz-report-' + [guid]::NewGuid().ToString('N'))
   try {
@@ -3294,6 +3304,7 @@ function New-WazReport([string]$dest) {
     }
     $sum = [ordered]@{
       version  = $Version
+      pcId     = Get-PcId
       os       = "$($os.Caption) $($os.Version)".Trim()
       pcType   = if ($Owner) { $Owner } else { 'Unknown' }
       mode     = if ($SafeAuto) { 'SafeMode' } elseif ($Fix) { 'Fix' } else { 'Scan' }
