@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.140'
+$Version = '2026.12.16.141'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -445,6 +445,10 @@ $ExeLureRegex = '(?i)^(Statement|Tax-\d{8,}|Review the file|BillReceipt|statemen
 if ($env:WAZIP_TEST_C2) { $C2Ips += $env:WAZIP_TEST_C2 }
 # SilverFox KuGou variant (Pelagos Intel, Sep 2026) stages here and runs from a Run value named MicrosoftUpdate.
 $StageRegex   = '(?i)\\AppData\\Roaming\\Microsoft\\(Update|Windows\\System)\\[^\\]+\.(exe|dll)$'
+# Admin-prompt (UAC) loop: a program in its own folder under AppData\Roaming\Microsoft, started by an auto-start or task,
+# asks for admin again and again until the user presses Yes (fake Krita, WAZ-7F4EV Dec 2026: Run value KritaUpdater).
+# Microsoft's own folders there hold settings, not programs that start at logon, so they are skipped.
+$UacLoopRegex = '(?i)\\AppData\\Roaming\\Microsoft\\(?!(Windows|Installer|Teams|Office|AddIns|Templates|Excel|Word|Outlook|PowerPoint|OneNote|Access|Publisher|Visio|Project|Signatures|Spelling|UProof|Proof|Protect|Crypto|SystemCertificates|Credentials|Vault|Network|Internet Explorer|Media Player|MMC|Speech|Document Building Blocks|Bibliography|Stationery|QueryEngine|Edge|EdgeUpdate|OneDrive)\\)[^\\"]+\\[^\\"]+\.exe\b'
 # Remote-control programs (names from LOLRMM, lolrmm.io). Fine when you or your IT installed them;
 # scammers and RAT crews also use them to control a PC.
 $RmmTools = [ordered]@{
@@ -803,6 +807,20 @@ function Get-RandUnit([string]$p) {
 function Get-ProcCache {
   if ($null -eq $script:ProcCache) { $script:ProcCache = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) }
   $script:ProcCache
+}
+# The folder of a UAC-loop program goes too, or the next auto-start the malware adds starts it again.
+function Add-UacLoopDir([string]$cmd) {
+  $d = [regex]::Match($cmd, '(?i)[a-z]:\\[^"]*?\\AppData\\Roaming\\Microsoft\\[^\\"]+').Value
+  if (-not $d -or -not (Test-Path -LiteralPath $d -PathType Container) -or $script:HideUnits -contains $d) { return }
+  # One unit, like a hiding folder: files inside it already flagged move with it instead of failing on their own.
+  $script:HideUnits += $d
+  Add-Finding 'File' 'HIGH' $d 'Program folder hidden in AppData\Roaming\Microsoft and started at logon. Malware there asks for admin again and again until you press Yes.' @{ Unit = $true }
+  foreach ($pr in Get-ProcCache) {
+    $exe = [string]$pr.ExecutablePath
+    if ($exe.StartsWith("$d\", [StringComparison]::OrdinalIgnoreCase)) {
+      Add-Finding 'Process' 'HIGH' "$($pr.Name) (PID $($pr.ProcessId))" "Program running from a folder that asks for admin again and again: $exe" @{ Pid = $pr.ProcessId; Path = $exe }
+    }
+  }
 }
 # One finding for the whole hiding folder: every file in it goes, whatever its extension (YXP2B kept loading "3#.8"),
 # and so do programs running from it.
@@ -1212,6 +1230,7 @@ function Scan-Persistence {
       $v = [string]$item.GetValue($n)
       if ($n -match '^OverlordAgent(-[0-9a-f]{8})?$' -or ($n -match '^WindowsUpdate_\w{4}$' -and $v -notmatch '(?i)\\Windows\\(System32|SysWOW64)\\')) {
         Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start of the Overlord / TankRAT remote-control trojan: $v"; continue }
+      if ($v -match $UacLoopRegex) { Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start of a program hidden in AppData\Roaming\Microsoft (asks for admin again and again): $v"; Add-UacLoopDir $v; continue }
       if ($v -match $PersistRegex) { Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start: $v"; continue }
       # A Run entry whose target file is Hidden+System is a strong sign, even with an unknown name.
       # rundll32 / regsvr32 lines name the real file after the Windows program, so check every path in the line.
@@ -1248,6 +1267,7 @@ function Scan-Persistence {
       }
     }
     if ($t.TaskName -match '^ovd_[0-9a-f]{8}$' -and $txt -notmatch $PersistRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Overlord RAT task: $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
+    if ($txt -match $UacLoopRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Scheduled task runs a program hidden in AppData\Roaming\Microsoft (asks for admin again and again): $txt" @{ Path = $t.TaskPath; Name = $t.TaskName }; Add-UacLoopDir $txt }
     if ($txt -match $PersistRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Scheduled task: $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
     # VulcanRAT (Morphisec via 2-Spyware, Oct 2026) hides as a fake Windows update task that runs vulkaninfo.
     # Chinese reports (2026) and Elastic TCLBANKER: task names that copy Edge, WMI or runtime updaters.

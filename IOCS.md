@@ -408,3 +408,6 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 
 ## IP-guard server 134.122.200.248 (opt-in reports, Nov-Dec 2026)
 - `134.122.200.248`: IP-guard (OCular) server read from the agent's config on PCs that also had the attacker's ManageEngine (WAZ-HSY8Z, WAZ-HATVP Nov 2026; WAZ-GUQYP, WAZ-5T8DW, WAZ-UTY69, WAZ-DK5YC Dec 2026). Same /16 as ManageEngine server `134.122.204.75`. Known attacker server from v140.
+
+## Admin-prompt (UAC) loop, general rule (WAZ-7F4EV, Dec 2026)
+- The fake Krita came back through Run value `KritaUpdater` -> `%APPDATA%\Microsoft\Krita\krita.exe`. From v141 any Run/RunOnce value, scheduled task or running process using an .exe in its own folder under `%APPDATA%\Microsoft\` is HIGH, and that folder is quarantined. Microsoft's own settings folders there (Windows, Installer, Teams, Office apps, Crypto, Protect and similar) are skipped.

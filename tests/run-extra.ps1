@@ -953,6 +953,27 @@ Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path 'H
 Stop-Process -Id $krP.Id -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $krDir -Recurse -Force -ErrorAction SilentlyContinue
+# Any program folder in Roaming\Microsoft started at logon (UAC loop, general rule from WAZ-7F4EV).
+$upDir = Join-Path $env:APPDATA 'Microsoft\WazPainter'
+New-Item -ItemType Directory -Force -Path $upDir | Out-Null
+Copy-Item "$env:SystemRoot\System32\PING.EXE" "$upDir\painter.exe"
+$runU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Set-ItemProperty -Path $runU -Name 'WazPainterUpdater' -Value "`"$upDir\painter.exe`" --update"
+Set-ItemProperty -Path $runU -Name 'WazTeamsTest' -Value "`"$env:APPDATA\Microsoft\Teams\wazfake.exe`""
+Register-ScheduledTask -TaskName 'WazPainterTask' -Action (New-ScheduledTaskAction -Execute "$upDir\painter.exe") -Force | Out-Null
+$upP = Start-Process "$upDir\painter.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
+$rU1 = Scan "$env:TEMP\xu1.json"
+Check (Has $rU1 'RegValue' 'HIGH' 'WazPainterUpdater$' 'asks for admin') 'auto-start of a program in Roaming\Microsoft\<folder> is HIGH'
+Check (Has $rU1 'Task' 'HIGH' 'WazPainterTask$' 'asks for admin') 'task running a program in Roaming\Microsoft\<folder> is HIGH'
+Check (Has $rU1 'File' 'HIGH' 'Microsoft\\WazPainter$') 'its folder is HIGH'
+Check (Has $rU1 'Process' 'HIGH' 'painter\.exe') 'its running program is HIGH'
+Check (-not (Has $rU1 'RegValue' 'HIGH' 'WazTeamsTest$')) 'auto-start into a Microsoft folder (Teams) is not flagged'
+$rU2 = Scan "$env:TEMP\xu2.json" -Fix
+Check (-not (Test-Path -LiteralPath $upDir) -and -not (Get-ScheduledTask -TaskName 'WazPainterTask' -ErrorAction SilentlyContinue) -and -not (Get-ItemProperty -Path $runU -Name 'WazPainterUpdater' -ErrorAction SilentlyContinue)) 'UAC-loop folder, task and auto-start removed by -Fix'
+Stop-Process -Id $upP.Id -Force -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'WazPainterTask' -Confirm:$false -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WazPainterUpdater', 'WazTeamsTest' -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $upDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== -Fix turns the admin prompt (UAC) back on ===' -ForegroundColor Cyan
 $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
