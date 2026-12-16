@@ -2427,6 +2427,7 @@ function Scan-CnRmm {
       elseif ($srv -and -not $hits[$v].Srv) { $hits[$v].Srv = $srv; $hits[$v].Path = $p }
     }
   }
+  if ($env:WAZIP_TEST_CNSIGNER) { Write-Host "[cnrmm] $n files checked of $(@($paths | Where-Object { $_ } | Sort-Object -Unique).Count); signed by watched vendors: $(($sig.Keys | ForEach-Object { "$_=$($sig[$_] -join ',')" }) -join '; ')" }
   # Ping32 and UltraViewer go on every PC. IP-guard goes when Scan-IpGuard judged it the attacker's, or when it
   # found nothing by name and the PC is personal or has the attacker's ManageEngine; never past its device-driver stop.
   if ($sig['Ping32']) { Add-SignedRemoval 'Ping32' $sig['Ping32'] $Ping32Why }

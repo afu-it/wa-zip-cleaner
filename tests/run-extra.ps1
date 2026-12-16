@@ -1226,6 +1226,11 @@ Check (Has $rCn 'Process' 'HIGH' '^wazagent\.exe' 'Ping32') 'Ping32 process unde
 Check (Has $rCn 'File' 'HIGH' '^C:\\ProgramData\\WazPingSigned$' 'Ping32') 'whole Ping32 folder is HIGH by its signer'
 Check (-not (Has $rCn 'Info' 'WARN' '^Remote-control program: Ping32$' '')) 'Ping32 is never left as a warning only'
 Check ((Has $rCn 'Service' 'HIGH' '^WazUvSigned$' '^UltraViewer') -and (Has $rCn 'File' 'HIGH' '^C:\\ProgramData\\WazUvSigned$' '^UltraViewer')) 'renamed UltraViewer service and folder are HIGH by its signer'
+if (-not (Has $rCn 'Service' 'HIGH' '^WazIpgSigned$' '')) {
+  Write-Host "DIAG ipg signer: $((Get-AuthenticodeSignature "$ipgsDir\ipgagent.exe").SignerCertificate.Subject) exists=$(Test-Path "$ipgsDir\ipgagent.exe")"
+  Write-Host "DIAG ipg service: $((Get-CimInstance Win32_Service -Filter "Name='WazIpgSigned'").PathName)"
+  Write-Host "DIAG ipg findings: $(($rCn.All | Where-Object { $_.Detail -match 'IP-guard' -or $_.Target -match 'Ipg' } | ForEach-Object { "$($_.Kind)|$($_.Severity)|$($_.Target)" }) -join '; ')"
+}
 Check ((Has $rCn 'Service' 'HIGH' '^WazIpgSigned$' '^IP-guard') -and (Has $rCn 'File' 'HIGH' '^C:\\Program Files\\WazIpgSigned\\ipgagent\.exe$' '^IP-guard')) 'renamed IP-guard on a personal PC is HIGH by its signer'
 Check (-not (Has $rCn 'File' 'HIGH' '^C:\\Program Files\\WazIpgSigned$' '')) 'IP-guard signer removal takes only the file, never its folder'
 Check (-not (Has $rCn 'Info' 'WARN' '^Remote-control program: (UltraViewer|IP-guard)$' '')) 'removed vendors are not also warned about'
