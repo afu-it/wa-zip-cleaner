@@ -2405,7 +2405,8 @@ function Scan-CnRmm {
   $paths = @($procs | ForEach-Object { [string]$_.ExecutablePath })
   $paths += Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object {
     $pn = [string]$_.PathName
-    if ($pn -match '^"([^"]+)"') { $Matches[1] } elseif ($pn -match '^(\S+\.exe)') { $Matches[1] } }
+    # Unquoted paths can hold spaces (C:\Program Files\...): read up to the first .exe, not the first space.
+    if ($pn -match '^"([^"]+)"') { $Matches[1] } elseif ($pn -match '(?i)^(.+?\.exe)(\s|$)') { $Matches[1] } }
   $c2 = @{}
   foreach ($c in Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $C2Ips -contains $_.RemoteAddress }) { $c2[[int]$c.OwningProcess] = "$($c.RemoteAddress):$($c.RemotePort)" }
   $hits = [ordered]@{}
@@ -2427,7 +2428,6 @@ function Scan-CnRmm {
       elseif ($srv -and -not $hits[$v].Srv) { $hits[$v].Srv = $srv; $hits[$v].Path = $p }
     }
   }
-  if ($env:WAZIP_TEST_CNSIGNER) { Write-Host "[cnrmm] $n files checked of $(@($paths | Where-Object { $_ } | Sort-Object -Unique).Count); signed by watched vendors: $(($sig.Keys | ForEach-Object { "$_=$($sig[$_] -join ',')" }) -join '; ')" }
   # Ping32 and UltraViewer go on every PC. IP-guard goes when Scan-IpGuard judged it the attacker's, or when it
   # found nothing by name and the PC is personal or has the attacker's ManageEngine; never past its device-driver stop.
   if ($sig['Ping32']) { Add-SignedRemoval 'Ping32' $sig['Ping32'] $Ping32Why }
