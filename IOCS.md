@@ -402,3 +402,6 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 ## Fake Kaspersky folder in Roaming (opt-in reports WAZ-D5JY2, WLSQP, MHLSA, Dec 2026)
 - `%APPDATA%\Kaspersky Total Security\` held `iexplorer.exe` (Defender: Trojan:Win32/Occamy!rfn), `winlogin.exe` (Defender: PUAMiner:Win32/CoinMiner) and a Hidden+System `acrotrays.exe` (SHA-256 `35b70ee32a6accf4d3fb9a614853908895268e8d87544e4bf12018d181a1391d`, 826,368 bytes; not looked up on VirusTotal).
 - Same PC also had ManageEngine UEMS and IP-guard. Real Kaspersky installs under Program Files and ProgramData, so from v139 the whole Roaming folder is HIGH and quarantined.
+
+## Fake Krita asking for admin in a loop (victim photos, Dec 2026)
+- `%APPDATA%\Microsoft\Krita\krita.exe`, signed by K Desktop Environment e. V. (Sectigo Public Code Signing CA R36, serial starting `74a68fee73f705c5896a6669e`), shows the admin prompt again after every No. Real Krita installs under Program Files. From v139 the folder, any process running from it and any auto-start pointing at it are HIGH.

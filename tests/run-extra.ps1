@@ -938,6 +938,20 @@ Check (Has $rK1 'File' 'HIGH' 'Roaming\\Kaspersky Total Security$' 'Fake Kaspers
 $rK2 = Scan "$env:TEMP\xk2.json" -Fix
 Check (-not (Test-Path -LiteralPath $fkDir)) 'fake Kaspersky folder quarantined by -Fix'
 Remove-Item -LiteralPath $fkDir -Recurse -Force -ErrorAction SilentlyContinue
+$krDir = Join-Path $env:APPDATA 'Microsoft\Krita'
+New-Item -ItemType Directory -Force -Path $krDir | Out-Null
+Copy-Item "$env:SystemRoot\System32\notepad.exe" "$krDir\krita.exe"
+Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -Value "`"$krDir\krita.exe`""
+$krP = Start-Process "$krDir\krita.exe" -PassThru; Start-Sleep 2
+$rK3 = Scan "$env:TEMP\xk3.json"
+Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita') 'fake Krita folder in Roaming\Microsoft is HIGH'
+Check (Has $rK3 'RegValue' 'HIGH' 'WazKritaTest$') 'auto-start pointing at the fake Krita is HIGH'
+Check (Has $rK3 'Process' 'HIGH' 'krita\.exe') 'running fake krita.exe is HIGH'
+$rK4 = Scan "$env:TEMP\xk4.json" -Fix
+Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue)) 'fake Krita folder and its auto-start removed by -Fix'
+Stop-Process -Id $krP.Id -Force -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $krDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== -Fix turns the admin prompt (UAC) back on ===' -ForegroundColor Cyan
 $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
