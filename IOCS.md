@@ -405,3 +405,6 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 
 ## Fake Krita asking for admin in a loop (victim photos, Dec 2026)
 - `%APPDATA%\Microsoft\Krita\krita.exe`, signed by K Desktop Environment e. V. (Sectigo Public Code Signing CA R36, serial starting `74a68fee73f705c5896a6669e`), shows the admin prompt again after every No. Real Krita installs under Program Files. From v139 the folder, any process running from it and any auto-start pointing at it are HIGH.
+
+## IP-guard server 134.122.200.248 (opt-in reports, Nov-Dec 2026)
+- `134.122.200.248`: IP-guard (OCular) server read from the agent's config on PCs that also had the attacker's ManageEngine (WAZ-HSY8Z, WAZ-HATVP Nov 2026; WAZ-GUQYP, WAZ-5T8DW, WAZ-UTY69, WAZ-DK5YC Dec 2026). Same /16 as ManageEngine server `134.122.204.75`. Known attacker server from v140.

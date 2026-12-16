@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.139'
+$Version = '2026.12.16.140'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -435,6 +435,7 @@ $C2Ips = @('134.122.155.188',  # IP-guard server on an office PC with the attack
             '27.124.9.83',  # IP-guard server (OAgent.ini SIP), installed 3 min after the attacker's ManageEngine (WAZ-KS9AM / WAZ-6SK5B Dec 2026)
             '103.112.97.81',  # IP-guard server (OAgent.ini SIP) next to the attacker's ManageEngine and Ping32 (WAZ-BAQKX Dec 2026)
             '103.112.97.252',  # IP-guard server (OAgent.ini SIP), installed 19 min after the attacker's ManageEngine (WAZ-4GQM6 Dec 2026)
+            '134.122.200.248',  # IP-guard server next to the attacker's ManageEngine on 5 PCs (WAZ-HSY8Z/HATVP Nov 2026, WAZ-GUQYP/5T8DW/UTY69 Dec 2026)
             '8.219.59.146', '8.217.110.143', '47.243.159.21', '47.76.62.247')  # Alibaba Cloud hosts of the VSPMsg.dll ISO RAT domains (member lab report, Dec 2026)
 # Added Oct 2026: Triage/ThreatFox ValleyRAT (Malaysian lures), Netresec Ping32 (143.92.37.168), Kaspersky QN Wallpaper,
 # Sekoia (Malaysia), Elastic TCLBANKER, and Chinese reports (ThreatBook, Huorong, QiAnXin).
