@@ -518,6 +518,16 @@ Set-Content "$nsec\x64\NSecRTS.exe" 'dummy'
 $r7b = Scan "$env:TEMP\x7b.json" -Fix -Owner Office
 Check (Has $r7b 'File' 'HIGH' 'Common Files\\NSEC$' 'Ping32') 'leftover Ping32 NSEC folder is HIGH even on an office PC'
 Check (-not (Test-Path $nsec)) 'leftover Ping32 NSEC folder quarantined'
+# WAZ-FBXDX (Dec 2026): only the NSecRTX2 service from NSEC\plugins\NSecUI was left behind.
+New-Item -ItemType Directory -Force -Path "$nsec\plugins\NSecUI" | Out-Null
+Set-Content "$nsec\plugins\NSecUI\NSecRTX2.exe" 'dummy'
+& sc.exe create WazNsecRtx2 start= demand binPath= "`"$nsec\plugins\NSecUI\NSecRTX2.exe`"" | Out-Null
+$r7c = Scan "$env:TEMP\x7c.json" -Fix -Owner Office
+Check (Has $r7c 'Service' 'HIGH' '^WazNsecRtx2$' 'Ping32') 'Ping32 NSecRTX2 service is HIGH (WAZ-FBXDX)'
+Check (Has $r7c 'File' 'HIGH' 'Common Files\\NSEC' 'Ping32') 'Ping32 NSEC folder with only NSecRTX2 is HIGH'
+& sc.exe query WazNsecRtx2 | Out-Null; Check ($LASTEXITCODE -ne 0) 'Ping32 NSecRTX2 service deleted'
+Check (-not (Test-Path $nsec)) 'Ping32 NSEC folder with only NSecRTX2 quarantined'
+& sc.exe delete WazNsecRtx2 2>&1 | Out-Null
 Check ([string](Get-NetFirewallProfile -Profile Domain).DefaultOutboundAction -ne 'Block') 'firewall set by the attacker allows outgoing again'
 Set-NetFirewallProfile -Profile Domain -DefaultOutboundAction $fwOld
 }

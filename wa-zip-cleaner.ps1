@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.143'
+$Version = '2026.12.16.144'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -2292,7 +2292,8 @@ function Stop-IpGuardProcs {
 # AFU, Dec 2026 (WAZ-BAQKX: Ping32 next to the attacker's ManageEngine and IP-guard on a clinic PC): removed on every PC,
 # like UltraViewer. The install folder is also looked up on its own, so leftovers go after the service is deleted.
 function Scan-Ping32 {
-  $rx = '(?i)\\NSecRTS\.exe|\\Ping32\\'
+  # WAZ-FBXDX (Dec 2026): NSecRTS gone, but the NSecRTX2 service from NSEC\plugins stayed; match the whole NSEC folder.
+  $rx = '(?i)\\Common Files\\NSEC\\|\\NSecRT[A-Z]\d*\.exe|\\Ping32\\'
   $why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
   $dirs = @()
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
@@ -2309,10 +2310,12 @@ function Scan-Ping32 {
   foreach ($root in @(${env:CommonProgramFiles(x86)}, $env:CommonProgramFiles, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)) {
     if (-not $root) { continue }
     foreach ($d in (Join-Path $root 'NSEC'), (Join-Path $root 'Ping32')) {
-      if (Get-ChildItem -LiteralPath $d -Recurse -Force -Filter 'NSecRTS.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) { $dirs += $d }
+      if (Get-ChildItem -LiteralPath $d -Recurse -Force -Filter 'NSec*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) { $dirs += $d }
     }
   }
-  foreach ($d in $dirs | Where-Object { $_ } | Sort-Object -Unique) {
+  $dirs = @($dirs | Where-Object { $_ } | Sort-Object -Unique)
+  # A subfolder (NSEC\plugins\NSecUI) goes with its parent NSEC folder; listing both makes the second move fail.
+  foreach ($d in $dirs | Where-Object { $c = $_; -not ($dirs | Where-Object { $c.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) }) {
     if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program folder. $why" }
   }
   foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
