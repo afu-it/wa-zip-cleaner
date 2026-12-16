@@ -411,3 +411,8 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 
 ## Admin-prompt (UAC) loop, general rule (WAZ-7F4EV, Dec 2026)
 - The fake Krita came back through Run value `KritaUpdater` -> `%APPDATA%\Microsoft\Krita\krita.exe`. From v141 any Run/RunOnce value, scheduled task or running process using an .exe in its own folder under `%APPDATA%\Microsoft\` is HIGH, and that folder is quarantined. Microsoft's own settings folders there (Windows, Installer, Teams, Office apps, Crypto, Protect and similar) are skipped.
+
+## Defender exclusions the registry refuses to delete (v142, Dec 2026)
+
+- WAZ-7FB8U → SJZV3 (Safe Mode) → 4RL8S: 8 IP-guard process exclusions (TOfficeOperation.exe, ooxmlwatermark.exe, wrdlv4.exe, winrdlv3.exe, sdhelper2.exe, owrdlv4.exe, owinrdlv3.exe, osdhelper2.exe) stayed after -Fix in normal mode and Safe Mode with "Requested registry access is not allowed".
+- v142: when both Remove-MpPreference and the plain registry delete fail, the tool takes ownership of the Exclusions key for Administrators (same method as the ManageEngine keys) and deletes again.

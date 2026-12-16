@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.141'
+$Version = '2026.12.16.142'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -2811,7 +2811,12 @@ function Invoke-Fix($qdir) {
             # Defender sometimes refuses with "0x%1!x!"; the exclusion still lives as a plain registry value.
             $ek = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions\' + $(switch ($f.Extra.Type) { 'Process' { 'Processes' } 'Extension' { 'Extensions' } 'IpAddress' { 'IpAddresses' } default { 'Paths' } })
             try { Remove-ItemProperty -LiteralPath $ek -Name $f.Extra.Value -ErrorAction Stop }
-            catch { $script:DefExclLeft += $f.Extra.Value; throw }
+            catch {
+              # "Requested registry access is not allowed" (WAZ-4RL8S, Dec 2026: 8 IP-guard process
+              # exclusions survived normal and Safe Mode): take the key like the ManageEngine keys, retry.
+              try { Grant-RegAdmin $ek; Remove-ItemProperty -LiteralPath $ek -Name $f.Extra.Value -ErrorAction Stop }
+              catch { $script:DefExclLeft += $f.Extra.Value; throw }
+            }
           }
           $log.Add(@{ Kind = 'DefExcl'; Target = $f.Target; Type = $f.Extra.Type; Value = $f.Extra.Value })
           if ($f.Extra.Type -eq 'Path') { $script:ExclRescan += $f.Extra.Value }
