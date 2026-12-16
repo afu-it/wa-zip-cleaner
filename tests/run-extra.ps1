@@ -940,9 +940,10 @@ Check (-not (Test-Path -LiteralPath $fkDir)) 'fake Kaspersky folder quarantined 
 Remove-Item -LiteralPath $fkDir -Recurse -Force -ErrorAction SilentlyContinue
 $krDir = Join-Path $env:APPDATA 'Microsoft\Krita'
 New-Item -ItemType Directory -Force -Path $krDir | Out-Null
-Copy-Item "$env:SystemRoot\System32\notepad.exe" "$krDir\krita.exe"
+# notepad.exe exits at once on Windows 11 (it hands off to the Store app); ping stays running.
+Copy-Item "$env:SystemRoot\System32\PING.EXE" "$krDir\krita.exe"
 Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -Value "`"$krDir\krita.exe`""
-$krP = Start-Process "$krDir\krita.exe" -PassThru; Start-Sleep 2
+$krP = Start-Process "$krDir\krita.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rK3 = Scan "$env:TEMP\xk3.json"
 Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita') 'fake Krita folder in Roaming\Microsoft is HIGH'
 Check (Has $rK3 'RegValue' 'HIGH' 'WazKritaTest$') 'auto-start pointing at the fake Krita is HIGH'
