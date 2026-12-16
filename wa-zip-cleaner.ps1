@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.11.138'
+$Version = '2026.12.16.139'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1349,6 +1349,10 @@ function Scan-Persistence {
       try { $ip = [string](Get-Content -Raw -LiteralPath $js -ErrorAction Stop | ConvertFrom-Json).ServerInfoProps.SERVERIPADDRESS; if ($ip) { $srv = " Its server: $ip." } } catch {}
       Add-Finding 'File' 'HIGH' $tgt "ManageEngine installer kit hidden in the Windows Caches folder (WhatsApp ManageEngine campaign).$srv"
     }
+    # WAZ-D5JY2/WLSQP/MHLSA (Dec 2026): Winos hid iexplorer.exe, winlogin.exe and a Hidden+System acrotrays.exe in a fake
+    # Kaspersky folder in Roaming. Real Kaspersky installs under Program Files and ProgramData, never in a user's Roaming.
+    $fk = Join-Path $u.FullName 'AppData\Roaming\Kaspersky Total Security'
+    if (Test-Path -LiteralPath $fk) { Add-Finding 'File' 'HIGH' $fk 'Fake Kaspersky folder in AppData\Roaming where Winos hides its programs (real Kaspersky never installs here).' }
     $wl = Join-Path $u.FullName 'AppData\Local\Temp\whatsapp_backup.lock'
     if (Test-Path -LiteralPath $wl) { Add-Finding 'File' 'HIGH' $wl 'Marker left while stealing WhatsApp data (Sekoia, Malaysia).' }
   }

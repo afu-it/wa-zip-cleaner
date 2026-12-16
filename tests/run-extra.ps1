@@ -929,6 +929,16 @@ $env:WAZIP_TEST_IOCS = $iocOld
 Unregister-ScheduledTask -TaskName 'WindowsUpdateSync' -Confirm:$false -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $tkDir, $kitDir, $ux -Recurse -Force -ErrorAction SilentlyContinue
 
+Write-Host '=== Fake Kaspersky folder in Roaming (WAZ-D5JY2 / MHLSA, Dec 2026) ===' -ForegroundColor Cyan
+$fkDir = Join-Path $env:APPDATA 'Kaspersky Total Security'
+New-Item -ItemType Directory -Force -Path $fkDir | Out-Null
+Set-Content "$fkDir\acrotrays.exe" 'dummy'
+$rK1 = Scan "$env:TEMP\xk1.json"
+Check (Has $rK1 'File' 'HIGH' 'Roaming\\Kaspersky Total Security$' 'Fake Kaspersky') 'fake Kaspersky folder in Roaming is HIGH'
+$rK2 = Scan "$env:TEMP\xk2.json" -Fix
+Check (-not (Test-Path -LiteralPath $fkDir)) 'fake Kaspersky folder quarantined by -Fix'
+Remove-Item -LiteralPath $fkDir -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host '=== -Fix turns the admin prompt (UAC) back on ===' -ForegroundColor Cyan
 $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $uacOld = (Get-ItemProperty -LiteralPath $uacKey -ErrorAction SilentlyContinue).ConsentPromptBehaviorAdmin
