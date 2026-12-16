@@ -421,3 +421,5 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 
 - WAZ-SJZV3 → 4RL8S → D6U5Q → LLZZN → FBXDX (plus 8J6XK, Q5ETL): NSecRTS.exe was gone but the `NSecRTX2` auto-start service from `C:\Program Files (x86)\Common Files\NSEC\plugins\NSecUI\NSecRTX2.exe` stayed, and was only shown as a warning (found by its Shandong Anzai signature).
 - v144: the name check covers the whole `Common Files\NSEC` folder and any `NSecRT*.exe`, and anything signed by Shandong Anzai (Ping32's company) is removed like Ping32 itself (service, process, program folder) whatever it is called.
+- Same layer for UltraViewer (signer DUC FABULOUS CO.,LTD; FreeFixer, Softpedia): a renamed copy is removed on every PC. IP-guard (Guangzhou TEC Solutions) by signer: only its files, never a folder (it shares Common Files\System with Windows), and only when the tool already judged it the attacker's, or the PC is personal, or the attacker's ManageEngine is there. An office PC with no sign of attack keeps the warning.
+- Order fix: the signer scan now runs after the IP-guard scan, so IP-guard is no longer warned about twice (39 reports had both).

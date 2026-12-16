@@ -1193,15 +1193,21 @@ Copy-Item "$cnDir\wazremote.exe" "$cnDir\wazspy.exe"
 $p32sDir = 'C:\ProgramData\WazPingSigned'
 New-Item -ItemType Directory -Force -Path "$p32sDir\plugins" | Out-Null
 Copy-Item "$cnDir\wazremote.exe" "$p32sDir\plugins\wazagent.exe"
+# Renamed UltraViewer (whole folder goes) and IP-guard (only its file goes, never a folder), found by signer.
+$uvsDir = 'C:\ProgramData\WazUvSigned'; $ipgsDir = 'C:\Program Files\WazIpgSigned'
+New-Item -ItemType Directory -Force -Path $uvsDir, $ipgsDir | Out-Null
+Copy-Item "$cnDir\wazremote.exe" "$uvsDir\uvhelper.exe"; Copy-Item "$cnDir\wazremote.exe" "$ipgsDir\ipgagent.exe"
 $cnCerts = @()
-foreach ($x in @(@("$cnDir\wazremote.exe", 'CN=WAZ Test Remote Co'), @("$cnDir\wazspy.exe", 'CN=WAZ Test Spy Co'), @("$p32sDir\plugins\wazagent.exe", 'CN=WAZ Test Ping Co'))) {
+foreach ($x in @(@("$cnDir\wazremote.exe", 'CN=WAZ Test Remote Co'), @("$cnDir\wazspy.exe", 'CN=WAZ Test Spy Co'), @("$p32sDir\plugins\wazagent.exe", 'CN=WAZ Test Ping Co'), @("$uvsDir\uvhelper.exe", 'CN=WAZ Test UV Co'), @("$ipgsDir\ipgagent.exe", 'CN=WAZ Test Ipg Co'))) {
   $ct = New-SelfSignedCertificate -Subject $x[1] -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My
   $cnCerts += $ct
   Set-AuthenticodeSignature -FilePath $x[0] -Certificate $ct | Out-Null
 }
 & sc.exe create WazPingSigned start= demand binPath= "`"$p32sDir\plugins\wazagent.exe`"" | Out-Null
+& sc.exe create WazUvSigned start= demand binPath= "`"$uvsDir\uvhelper.exe`"" | Out-Null
+& sc.exe create WazIpgSigned start= demand binPath= "`"$ipgsDir\ipgagent.exe`"" | Out-Null
 $env:WAZIP_TEST_C2 = '127.77.0.2'
-$env:WAZIP_TEST_CNSIGNER = 'WAZ Test Remote=WAZ Test Remote Co;WAZ Test Spy=WAZ Test Spy Co;Ping32=WAZ Test Ping Co'
+$env:WAZIP_TEST_CNSIGNER = 'WAZ Test Remote=WAZ Test Remote Co;WAZ Test Spy=WAZ Test Spy Co;Ping32=WAZ Test Ping Co;UltraViewer=WAZ Test UV Co;IP-guard=WAZ Test Ipg Co'
 $cnSrv = Start-Encoded "`$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse('127.77.0.2'),47124); `$l.Start(); `$c=`$l.AcceptTcpClient(); Start-Sleep 3600"
 Start-Sleep 2
 $cnA = Start-Process "$cnDir\wazremote.exe" -WindowStyle Hidden -PassThru
@@ -1219,9 +1225,16 @@ Check (Has $rCn 'Service' 'HIGH' '^WazPingSigned$' 'code-signing company') 'Ping
 Check (Has $rCn 'Process' 'HIGH' '^wazagent\.exe' 'Ping32') 'Ping32 process under an unknown name is HIGH by its signer'
 Check (Has $rCn 'File' 'HIGH' '^C:\\ProgramData\\WazPingSigned$' 'Ping32') 'whole Ping32 folder is HIGH by its signer'
 Check (-not (Has $rCn 'Info' 'WARN' '^Remote-control program: Ping32$' '')) 'Ping32 is never left as a warning only'
+Check ((Has $rCn 'Service' 'HIGH' '^WazUvSigned$' '^UltraViewer') -and (Has $rCn 'File' 'HIGH' '^C:\\ProgramData\\WazUvSigned$' '^UltraViewer')) 'renamed UltraViewer service and folder are HIGH by its signer'
+Check ((Has $rCn 'Service' 'HIGH' '^WazIpgSigned$' '^IP-guard') -and (Has $rCn 'File' 'HIGH' '^C:\\Program Files\\WazIpgSigned\\ipgagent\.exe$' '^IP-guard')) 'renamed IP-guard on a personal PC is HIGH by its signer'
+Check (-not (Has $rCn 'File' 'HIGH' '^C:\\Program Files\\WazIpgSigned$' '')) 'IP-guard signer removal takes only the file, never its folder'
+Check (-not (Has $rCn 'Info' 'WARN' '^Remote-control program: (UltraViewer|IP-guard)$' '')) 'removed vendors are not also warned about'
+$rCnO = Scan "$env:TEMP\xcno.json" -Owner Office
+Check ((Has $rCnO 'Info' 'WARN' '^Remote-control program: IP-guard$' 'IT team') -and -not (Has $rCnO 'Service' 'HIGH' '^WazIpgSigned$' '')) 'IP-guard on an office PC with no attacker sign stays a warning'
+Check (Has $rCnO 'Service' 'HIGH' '^WazUvSigned$' '^UltraViewer') 'renamed UltraViewer is HIGH even on an office PC'
 Stop-Process -Id $cnA.Id, $cnB.Id, $cnP.Id, $cnSrv.Id -Force -ErrorAction SilentlyContinue
-& sc.exe delete WazPingSigned 2>&1 | Out-Null
-Remove-Item -LiteralPath $p32sDir -Recurse -Force -ErrorAction SilentlyContinue
+& sc.exe delete WazPingSigned 2>&1 | Out-Null; & sc.exe delete WazUvSigned 2>&1 | Out-Null; & sc.exe delete WazIpgSigned 2>&1 | Out-Null
+Remove-Item -LiteralPath $p32sDir, $uvsDir, $ipgsDir -Recurse -Force -ErrorAction SilentlyContinue
 Start-Sleep 1
 Remove-Item -LiteralPath $cnDir -Recurse -Force -ErrorAction SilentlyContinue
 $cnCerts | ForEach-Object { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($_.Thumbprint)" -Force -ErrorAction SilentlyContinue }

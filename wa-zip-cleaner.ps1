@@ -466,13 +466,15 @@ $RmmTools = [ordered]@{
 }
 # ScreenConnect relay servers of the MSP360 / Faronics phishing e-mails (Microsoft Security Blog, 29 Sep 2026).
 $RmmC2Domains = '(?i)(^|\.)(adswre\.cfd|trews\.cfd|adsaw\.cfd|swedcorry\.stefneyv\.com|ojsuyw\.niyari\.org|bunstar\.harej\.si|sdfghj\.rd-team\.ru)$'
-# Chinese remote-control and staff-monitoring vendors, matched by the company that signed the program, so a
+# Remote-control and staff-monitoring vendors (mostly Chinese), matched by the company that signed the program, so a
 # renamed copy is still found. Only vendors whose products are remote control or spying; big Chinese brands
 # (WeChat, WPS, Huorong, Lenovo, Xiaomi) are not here. Signer names and sources are in IOCS.md.
 $CnRmmSigners = [ordered]@{
   'ToDesk' = 'Hainan YouQu Technology'
   'Ping32' = '\u5c71\u4e1c\u5b89\u5728|Shandong Anzai'
   'IP-guard' = 'Guangzhou TEC Solutions|T\.E\.C Solutions \(G\.Z\.\)'
+  # Vietnamese, not Chinese: listed so a renamed UltraViewer is removed too (FreeFixer, Softpedia: DUC FABULOUS CO.,LTD).
+  'UltraViewer' = 'DUC ?FABULOUS'
 }
 if ($env:WAZIP_TEST_CNSIGNER) { foreach ($cnT in $env:WAZIP_TEST_CNSIGNER -split ';') { $cnK, $cnV = $cnT -split '=', 2; $CnRmmSigners[$cnK] = $cnV } }
 # Browsers whose profiles we check. Chromium ones keep profiles under User Data; Opera keeps one in its own folder.
@@ -2057,7 +2059,6 @@ function Scan-ManageEngine {
   }
   Scan-Ping32
   Scan-UltraViewer
-  Scan-CnRmm
   # MyCERT MA-1491/1493: work folders the ManageEngine lures create.
   $drops = @("$env:SystemDrive\kouren", "$env:SystemDrive\cool")
   $drops += @(Get-ChildItem -LiteralPath $env:ProgramData -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^Office[0-9a-f]{4,6}$' } | ForEach-Object { $_.FullName })
@@ -2068,6 +2069,8 @@ function Scan-ManageEngine {
   }
   # After the install-kit check: an attacker's ManageEngine on this PC makes its IP-guard the attacker's too.
   Scan-IpGuard
+  # After IP-guard: its signer hits follow what Scan-IpGuard decided, and are not warned about twice.
+  Scan-CnRmm
   if ($hits.Count) {
     # The Safe Mode pass after a clean-up runs with -RemoveManageEngine; the office text said "leaves it alone" while it was removed (WAZ-TPKM4).
     $d = if ($script:MeAttacker) { 'Remote-management agent connected to a known attacker server (WhatsApp VBS campaign). This tool will force-remove it.' }
@@ -2329,9 +2332,10 @@ function Scan-Ping32 {
 
 # AFU, Nov 2026: UltraViewer is always removed, on every PC. MyCERT MA-1493 lures sideload a fake
 # msvbvm60.dll into it, and victims rarely install it themselves. AnyDesk and TeamViewer stay a warning.
+$UltraViewerWhy = 'UltraViewer remote-control program. MyCERT MA-1493: attackers hide a backdoor inside it, so this tool removes it on every PC. Reinstall it from ultraviewer.net later if you really need it.'
 function Scan-UltraViewer {
   $rx = '(?i)\\UltraViewer[^\\]*\.exe$|\\UltraViewer\\'
-  $why = 'UltraViewer remote-control program. MyCERT MA-1493: attackers hide a backdoor inside it, so this tool removes it on every PC. Reinstall it from ultraviewer.net later if you really need it.'
+  $why = $UltraViewerWhy
   $dirs = @()
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue
@@ -2370,26 +2374,27 @@ function Scan-Rmm {
   }
 }
 
-# AFU, Dec 2026 (WAZ-FBXDX: NSecRTX2.exe slipped past the name checks): Ping32 is removed on every PC
-# whatever its files are called. Anything its company signed gets the same removal as Scan-Ping32.
-function Add-Ping32Signed([string[]]$paths) {
+# AFU, Dec 2026 (WAZ-FBXDX: Ping32's NSecRTX2.exe slipped past the name checks): programs this tool always
+# removes are removed whatever their files are called. Anything their company signed gets the same removal.
+# IP-guard lives in Windows' own folders and in Common Files\System, so only its files go, never a folder.
+function Add-SignedRemoval([string]$tool, [string[]]$paths, [string]$why) {
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue
     $img = [string]$pr.ImagePath
     if (-not $img -or $pr.DeleteFlag -eq 1) { continue }
     if (-not ($paths | Where-Object { $img.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { continue }
-    Add-Finding 'Service' 'HIGH' $svc.PSChildName "Ping32 remote-control service ($img), found by its code-signing company. $Ping32Why" @{ RegPath = $svc.PSPath; Image = '' }
+    Add-Finding 'Service' 'HIGH' $svc.PSChildName "$tool service ($img), found by its code-signing company. $why" @{ RegPath = $svc.PSPath; Image = '' }
   }
   foreach ($pc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $paths -contains [string]$_.ExecutablePath })) {
-    Add-Finding 'Process' 'HIGH' "$($pc.Name) (PID $($pc.ProcessId))" $Ping32Why @{ Pid = $pc.ProcessId; Path = $pc.ExecutablePath }
+    Add-Finding 'Process' 'HIGH' "$($pc.Name) (PID $($pc.ProcessId))" "$tool program, found by its code-signing company. $why" @{ Pid = $pc.ProcessId; Path = $pc.ExecutablePath }
   }
   foreach ($p in $paths | Sort-Object -Unique) {
-    # The program's own folder under Program Files, Common Files or ProgramData goes whole; elsewhere only the file.
+    # Its own folder under Program Files, Common Files or ProgramData goes whole; shared folders and anywhere else only the file.
     $m = [regex]::Match($p, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\[^\\]+(?=\\)')
-    $t = if ($m.Success) { $m.Value } else { $p }
-    if ($t -match '(?i)^[a-z]:\\Windows(\\|$)' -or -not (Test-Path -LiteralPath $t)) { continue }
+    $t = if ($tool -ne 'IP-guard' -and $m.Success -and $m.Value -notmatch '(?i)\\(System|Microsoft Shared|Services|Microsoft|Windows[^\\]*|Common Files)$') { $m.Value } else { $p }
+    if (-not (Test-Path -LiteralPath $t)) { continue }
     if ($Findings | Where-Object { $_.Kind -eq 'File' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
-    Add-Finding 'File' 'HIGH' $t "Ping32 program, found by its code-signing company. $Ping32Why"
+    Add-Finding 'File' 'HIGH' $t "$tool program, found by its code-signing company. $why"
   }
 }
 
@@ -2404,7 +2409,7 @@ function Scan-CnRmm {
   $c2 = @{}
   foreach ($c in Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $C2Ips -contains $_.RemoteAddress }) { $c2[[int]$c.OwningProcess] = "$($c.RemoteAddress):$($c.RemotePort)" }
   $hits = [ordered]@{}
-  $p32 = @()
+  $sig = @{}
   $n = 0
   foreach ($p in $paths | Where-Object { $_ } | Sort-Object -Unique) {
     if ($n -ge 250) { break }
@@ -2416,18 +2421,27 @@ function Scan-CnRmm {
     if (-not $subj) { continue }
     foreach ($v in $CnRmmSigners.Keys) {
       if ($subj -notmatch $CnRmmSigners[$v]) { continue }
-      if ($v -eq 'Ping32') { $p32 += $p }
+      if (-not $sig.Contains($v)) { $sig[$v] = @() }; $sig[$v] += $p
       $srv = ($procs | Where-Object { $_.ExecutablePath -eq $p -and $c2.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $c2[[int]$_.ProcessId] } | Select-Object -First 1)
       if (-not $hits.Contains($v)) { $hits[$v] = @{ Path = $p; Signer = ($subj -replace '^CN=("?)([^",]+).*$', '$2'); Srv = $srv } }
       elseif ($srv -and -not $hits[$v].Srv) { $hits[$v].Srv = $srv; $hits[$v].Path = $p }
     }
   }
-  if ($p32) { Add-Ping32Signed $p32 }
+  # Ping32 and UltraViewer go on every PC. IP-guard goes when Scan-IpGuard judged it the attacker's, or when it
+  # found nothing by name and the PC is personal or has the attacker's ManageEngine; never past its device-driver stop.
+  if ($sig['Ping32']) { Add-SignedRemoval 'Ping32' $sig['Ping32'] $Ping32Why }
+  if ($sig['UltraViewer']) { Add-SignedRemoval 'UltraViewer' $sig['UltraViewer'] $UltraViewerWhy }
+  $ipgSeen = [bool]($Findings | Where-Object { $_.Target -eq 'IP-guard (OCular) monitoring agent' })
+  if ($sig['IP-guard'] -and -not $script:IpgNoAuto -and ($script:IpgHigh -or (-not $ipgSeen -and ($Owner -ne 'Office' -or $script:MeAttacker)))) {
+    Add-SignedRemoval 'IP-guard' $sig['IP-guard'] 'IP-guard (OCular) spy program installed by the attacker of the WhatsApp ManageEngine campaign: records the screen, typing, email and browsers.'
+  }
   foreach ($v in $hits.Keys) {
     $h = $hits[$v]
     # The IP-guard and Ping32 checks already explain these with their own advice; one warning is enough.
     if ($v -eq 'IP-guard' -and ($Findings | Where-Object { $_.Target -eq 'IP-guard (OCular) monitoring agent' })) { continue }
     if ($v -eq 'Ping32' -and ($Findings | Where-Object { $_.Detail -match 'Ping32' })) { continue }
+    # Already being removed (by name or by signer): no extra warning.
+    if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Kind -ne 'Info' -and $_.Detail -match "^$([regex]::Escape($v))\b" }) { continue }
     $what = "Remote-control or monitoring program from $($h.Signer) ($($h.Path)), found by its code-signing company."
     if ($h.Srv) {
       Add-Finding 'Info' 'HIGH' "Remote-control program: $v" "$what It is connected to a known attacker server ($($h.Srv)). Someone is controlling this PC: uninstall it, and change your passwords from your phone."
