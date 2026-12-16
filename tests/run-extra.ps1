@@ -1189,18 +1189,24 @@ New-Item -ItemType Directory -Force -Path $cnDir | Out-Null
 $cnSrc = 'using System; using System.Net.Sockets; using System.Threading; public static class P { public static void Main(string[] a) { TcpClient t = null; if (a.Length > 0) { t = new TcpClient(); t.Connect("127.77.0.2", int.Parse(a[0])); } Thread.Sleep(3600000); GC.KeepAlive(t); } }'
 Add-Type -TypeDefinition $cnSrc -OutputAssembly "$cnDir\wazremote.exe" -OutputType ConsoleApplication
 Copy-Item "$cnDir\wazremote.exe" "$cnDir\wazspy.exe"
+# Ping32 under a name no name check knows (WAZ-FBXDX: NSecRTX2.exe), found only by its signer.
+$p32sDir = 'C:\ProgramData\WazPingSigned'
+New-Item -ItemType Directory -Force -Path "$p32sDir\plugins" | Out-Null
+Copy-Item "$cnDir\wazremote.exe" "$p32sDir\plugins\wazagent.exe"
 $cnCerts = @()
-foreach ($x in @(@('wazremote.exe', 'CN=WAZ Test Remote Co'), @('wazspy.exe', 'CN=WAZ Test Spy Co'))) {
+foreach ($x in @(@("$cnDir\wazremote.exe", 'CN=WAZ Test Remote Co'), @("$cnDir\wazspy.exe", 'CN=WAZ Test Spy Co'), @("$p32sDir\plugins\wazagent.exe", 'CN=WAZ Test Ping Co'))) {
   $ct = New-SelfSignedCertificate -Subject $x[1] -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My
   $cnCerts += $ct
-  Set-AuthenticodeSignature -FilePath "$cnDir\$($x[0])" -Certificate $ct | Out-Null
+  Set-AuthenticodeSignature -FilePath $x[0] -Certificate $ct | Out-Null
 }
+& sc.exe create WazPingSigned start= demand binPath= "`"$p32sDir\plugins\wazagent.exe`"" | Out-Null
 $env:WAZIP_TEST_C2 = '127.77.0.2'
-$env:WAZIP_TEST_CNSIGNER = 'WAZ Test Remote=WAZ Test Remote Co;WAZ Test Spy=WAZ Test Spy Co'
+$env:WAZIP_TEST_CNSIGNER = 'WAZ Test Remote=WAZ Test Remote Co;WAZ Test Spy=WAZ Test Spy Co;Ping32=WAZ Test Ping Co'
 $cnSrv = Start-Encoded "`$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse('127.77.0.2'),47124); `$l.Start(); `$c=`$l.AcceptTcpClient(); Start-Sleep 3600"
 Start-Sleep 2
 $cnA = Start-Process "$cnDir\wazremote.exe" -WindowStyle Hidden -PassThru
 $cnB = Start-Process "$cnDir\wazspy.exe" -ArgumentList '47124' -WindowStyle Hidden -PassThru
+$cnP = Start-Process "$p32sDir\plugins\wazagent.exe" -WindowStyle Hidden -PassThru
 for ($i = 0; $i -lt 20; $i++) {
   if (Get-NetTCPConnection -RemoteAddress 127.77.0.2 -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $cnB.Id }) { break }
   Start-Sleep 1
@@ -1209,7 +1215,13 @@ $rCn = Scan "$env:TEMP\xcn.json"
 Check (Has $rCn 'Info' 'WARN' '^Remote-control program: WAZ Test Remote$' 'code-signing company') 'program signed by a watched vendor is WARN'
 Check (Has $rCn 'Info' 'HIGH' '^Remote-control program: WAZ Test Spy$' '127\.77\.0\.2') 'watched vendor connected to a known attacker server is HIGH'
 Check (-not ($rCn.All | Where-Object { $_.Target -match 'WAZ Test' -and $_.Kind -ne 'Info' })) 'watchlist adds no removable items by itself'
-Stop-Process -Id $cnA.Id, $cnB.Id, $cnSrv.Id -Force -ErrorAction SilentlyContinue
+Check (Has $rCn 'Service' 'HIGH' '^WazPingSigned$' 'code-signing company') 'Ping32 service under an unknown name is HIGH by its signer'
+Check (Has $rCn 'Process' 'HIGH' '^wazagent\.exe' 'Ping32') 'Ping32 process under an unknown name is HIGH by its signer'
+Check (Has $rCn 'File' 'HIGH' '^C:\\ProgramData\\WazPingSigned$' 'Ping32') 'whole Ping32 folder is HIGH by its signer'
+Check (-not (Has $rCn 'Info' 'WARN' '^Remote-control program: Ping32$' '')) 'Ping32 is never left as a warning only'
+Stop-Process -Id $cnA.Id, $cnB.Id, $cnP.Id, $cnSrv.Id -Force -ErrorAction SilentlyContinue
+& sc.exe delete WazPingSigned 2>&1 | Out-Null
+Remove-Item -LiteralPath $p32sDir -Recurse -Force -ErrorAction SilentlyContinue
 Start-Sleep 1
 Remove-Item -LiteralPath $cnDir -Recurse -Force -ErrorAction SilentlyContinue
 $cnCerts | ForEach-Object { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($_.Thumbprint)" -Force -ErrorAction SilentlyContinue }

@@ -2291,10 +2291,11 @@ function Stop-IpGuardProcs {
 # Netresec (Jun 2026): a WhatsApp VBS variant installs the Ping32 monitoring agent (NSecRTS.exe) instead of ManageEngine.
 # AFU, Dec 2026 (WAZ-BAQKX: Ping32 next to the attacker's ManageEngine and IP-guard on a clinic PC): removed on every PC,
 # like UltraViewer. The install folder is also looked up on its own, so leftovers go after the service is deleted.
+$Ping32Why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
 function Scan-Ping32 {
   # WAZ-FBXDX (Dec 2026): NSecRTS gone, but the NSecRTX2 service from NSEC\plugins stayed; match the whole NSEC folder.
   $rx = '(?i)\\Common Files\\NSEC\\|\\NSecRT[A-Z]\d*\.exe|\\Ping32\\'
-  $why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
+  $why = $Ping32Why
   $dirs = @()
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue
@@ -2369,6 +2370,29 @@ function Scan-Rmm {
   }
 }
 
+# AFU, Dec 2026 (WAZ-FBXDX: NSecRTX2.exe slipped past the name checks): Ping32 is removed on every PC
+# whatever its files are called. Anything its company signed gets the same removal as Scan-Ping32.
+function Add-Ping32Signed([string[]]$paths) {
+  foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
+    $pr = Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue
+    $img = [string]$pr.ImagePath
+    if (-not $img -or $pr.DeleteFlag -eq 1) { continue }
+    if (-not ($paths | Where-Object { $img.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { continue }
+    Add-Finding 'Service' 'HIGH' $svc.PSChildName "Ping32 remote-control service ($img), found by its code-signing company. $Ping32Why" @{ RegPath = $svc.PSPath; Image = '' }
+  }
+  foreach ($pc in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $paths -contains [string]$_.ExecutablePath })) {
+    Add-Finding 'Process' 'HIGH' "$($pc.Name) (PID $($pc.ProcessId))" $Ping32Why @{ Pid = $pc.ProcessId; Path = $pc.ExecutablePath }
+  }
+  foreach ($p in $paths | Sort-Object -Unique) {
+    # The program's own folder under Program Files, Common Files or ProgramData goes whole; elsewhere only the file.
+    $m = [regex]::Match($p, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\[^\\]+(?=\\)')
+    $t = if ($m.Success) { $m.Value } else { $p }
+    if ($t -match '(?i)^[a-z]:\\Windows(\\|$)' -or -not (Test-Path -LiteralPath $t)) { continue }
+    if ($Findings | Where-Object { $_.Kind -eq 'File' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
+    Add-Finding 'File' 'HIGH' $t "Ping32 program, found by its code-signing company. $Ping32Why"
+  }
+}
+
 # Same programs as Scan-Rmm, found by who signed them instead of by file name. Microsoft programs and files
 # over 200 MB are skipped and at most 250 files are checked, so this adds a few seconds at most.
 function Scan-CnRmm {
@@ -2380,6 +2404,7 @@ function Scan-CnRmm {
   $c2 = @{}
   foreach ($c in Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $C2Ips -contains $_.RemoteAddress }) { $c2[[int]$c.OwningProcess] = "$($c.RemoteAddress):$($c.RemotePort)" }
   $hits = [ordered]@{}
+  $p32 = @()
   $n = 0
   foreach ($p in $paths | Where-Object { $_ } | Sort-Object -Unique) {
     if ($n -ge 250) { break }
@@ -2391,11 +2416,13 @@ function Scan-CnRmm {
     if (-not $subj) { continue }
     foreach ($v in $CnRmmSigners.Keys) {
       if ($subj -notmatch $CnRmmSigners[$v]) { continue }
+      if ($v -eq 'Ping32') { $p32 += $p }
       $srv = ($procs | Where-Object { $_.ExecutablePath -eq $p -and $c2.ContainsKey([int]$_.ProcessId) } | ForEach-Object { $c2[[int]$_.ProcessId] } | Select-Object -First 1)
       if (-not $hits.Contains($v)) { $hits[$v] = @{ Path = $p; Signer = ($subj -replace '^CN=("?)([^",]+).*$', '$2'); Srv = $srv } }
       elseif ($srv -and -not $hits[$v].Srv) { $hits[$v].Srv = $srv; $hits[$v].Path = $p }
     }
   }
+  if ($p32) { Add-Ping32Signed $p32 }
   foreach ($v in $hits.Keys) {
     $h = $hits[$v]
     # The IP-guard and Ping32 checks already explain these with their own advice; one warning is enough.

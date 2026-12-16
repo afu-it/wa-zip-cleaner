@@ -416,3 +416,8 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 
 - WAZ-7FB8U → SJZV3 (Safe Mode) → 4RL8S: 8 IP-guard process exclusions (TOfficeOperation.exe, ooxmlwatermark.exe, wrdlv4.exe, winrdlv3.exe, sdhelper2.exe, owrdlv4.exe, owinrdlv3.exe, osdhelper2.exe) stayed after -Fix in normal mode and Safe Mode with "Requested registry access is not allowed".
 - v142: when both Remove-MpPreference and the plain registry delete fail, the tool takes ownership of the Exclusions key for Administrators (same method as the ManageEngine keys) and deletes again.
+
+## Ping32 left behind under other names (v144, Dec 2026)
+
+- WAZ-SJZV3 → 4RL8S → D6U5Q → LLZZN → FBXDX (plus 8J6XK, Q5ETL): NSecRTS.exe was gone but the `NSecRTX2` auto-start service from `C:\Program Files (x86)\Common Files\NSEC\plugins\NSecUI\NSecRTX2.exe` stayed, and was only shown as a warning (found by its Shandong Anzai signature).
+- v144: the name check covers the whole `Common Files\NSEC` folder and any `NSecRT*.exe`, and anything signed by Shandong Anzai (Ping32's company) is removed like Ping32 itself (service, process, program folder) whatever it is called.
