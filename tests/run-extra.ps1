@@ -945,7 +945,8 @@ Copy-Item "$env:SystemRoot\System32\PING.EXE" "$krDir\krita.exe"
 Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -Value "`"$krDir\krita.exe`""
 $krP = Start-Process "$krDir\krita.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rK3 = Scan "$env:TEMP\xk3.json"
-Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita') 'fake Krita folder in Roaming\Microsoft is HIGH'
+# The general UAC-loop rule (v141) may flag the folder first, through its Run value: either reason is right.
+Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita|asks for admin') 'fake Krita folder in Roaming\Microsoft is HIGH'
 Check (Has $rK3 'RegValue' 'HIGH' 'WazKritaTest$') 'auto-start pointing at the fake Krita is HIGH'
 Check (Has $rK3 'Process' 'HIGH' 'krita\.exe') 'running fake krita.exe is HIGH'
 $rK4 = Scan "$env:TEMP\xk4.json" -Fix
