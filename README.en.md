@@ -333,7 +333,7 @@ Other useful tools for IT people:
 - [Elastic `Windows_Trojan_Winos.yar`](https://github.com/elastic/protections-artifacts/blob/main/yara/rules/Windows_Trojan_Winos.yar): Elastic's Winos YARA rule (Elastic licence, so we link it rather than copy it).
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller): force-uninstalls programs whose uninstaller asks for a PIN.
 
-IOCs: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). YARA: [winos4-whatsapp.yar](winos4-whatsapp.yar). Tests run on Windows Server 2022 and 2025.
+IOCs: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). Case reports (findings from victim reports): [docs/reports/](docs/reports/). YARA: [winos4-whatsapp.yar](winos4-whatsapp.yar). Tests run on Windows Server 2022 and 2025.
 
 </details>
 

@@ -331,7 +331,7 @@ Alat lain yang berguna untuk orang IT:
 - [Elastic `Windows_Trojan_Winos.yar`](https://github.com/elastic/protections-artifacts/blob/main/yara/rules/Windows_Trojan_Winos.yar): YARA rule Winos dari Elastic (lesen Elastic, jadi kami link je, tak salin).
 - [Bulk Crap Uninstaller](https://github.com/Klocman/Bulk-Crap-Uninstaller): force uninstall program yang uninstaller dia minta PIN.
 
-IOC: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). YARA: [winos4-whatsapp.yar](winos4-whatsapp.yar). Tests jalan kat Windows Server 2022 dan 2025.
+IOC: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). Laporan kes (dapatan dari laporan mangsa): [docs/reports/](docs/reports/). YARA: [winos4-whatsapp.yar](winos4-whatsapp.yar). Tests jalan kat Windows Server 2022 dan 2025.
 
 </details>
 

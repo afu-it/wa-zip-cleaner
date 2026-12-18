@@ -423,3 +423,5 @@ The same ZH2GY PC had the ManageEngine kit in `C:\Users\Public\Downloads\111a\`:
 - v144: the name check covers the whole `Common Files\NSEC` folder and any `NSecRT*.exe`, and anything signed by Shandong Anzai (Ping32's company) is removed like Ping32 itself (service, process, program folder) whatever it is called.
 - Same layer for UltraViewer (signer DUC FABULOUS CO.,LTD; FreeFixer, Softpedia): a renamed copy is removed on every PC. IP-guard (Guangzhou TEC Solutions) by signer: only its files, never a folder (it shares Common Files\System with Windows), and only when the tool already judged it the attacker's, or the PC is personal, or the attacker's ManageEngine is there. An office PC with no sign of attack keeps the warning.
 - Order fix: the signer scan now runs after the IP-guard scan, so IP-guard is no longer warned about twice (39 reports had both).
+
+Case write-up for 6 to 18 Dec 2026 (builds .128 to .144): [`docs/reports/2026-12-opt-in-reports-2.md`](docs/reports/2026-12-opt-in-reports-2.md).
