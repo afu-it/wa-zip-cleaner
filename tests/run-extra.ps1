@@ -1496,7 +1496,7 @@ for ($k = 0; $k -lt 10; $k++) { $ev += "$tB|Waz Filler $k|C:\Windows\System32\sv
 $ev += "$($tN.ToString('yyyy-MM-dd HH:mm:ss'))|ManageEngine UEMS - Agent|C:\Program Files (x86)\ManageEngine\UEMS_Agent\bin\dcagentservice.exe"
 $ev += "$($tN.AddMinutes(2).ToString('yyyy-MM-dd HH:mm:ss'))|Waz Near Service|C:\wazgame\near.exe"
 $env:WAZIP_TEST_SVCEVT = $ev -join "`n"
-$rB = Scan "$env:TEMP\xb1.json" -Owner Home
+$rB = Scan "$env:TEMP\xb2.json" -Owner Personal
 $env:WAZIP_TEST_SVCEVT = $null
 Check (-not (Has $rB 'File' 'WARN' 'wazgame\\game\.exe$' "attacker's ManageEngine")) 'a service rewritten in the same second as 10+ others (Windows update) is not tied to ManageEngine'
 Check (Has $rB 'File' 'WARN' 'wazgame\\near\.exe$' '2 minute\(s\) after') 'a service installed on its own 2 minutes after ManageEngine is still a warning'
