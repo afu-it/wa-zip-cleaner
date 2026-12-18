@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.16.144'
+$Version = '2026.12.18.145'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1107,24 +1107,35 @@ function Scan-ServiceHistory {
   $rx = '(?i)ManageEngine|UEMS|DesktopCentral|Endpoint Central'
   $ev = @(try { Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7045; StartTime = $since } -MaxEvents 5000 -ErrorAction Stop } catch {
     if ("$($_.FullyQualifiedErrorId)" -notmatch 'NoMatchingEventsFound') { Add-StepError "service-install history: $($_.Exception.Message)" } })
+  $ev = @(foreach ($e in $ev) { [pscustomobject]@{ Name = [string]$e.Properties[0].Value; Img = [string]$e.Properties[1].Value; Time = $e.TimeCreated } })
+  if ($env:WAZIP_TEST_SVCEVT) {
+    foreach ($x in $env:WAZIP_TEST_SVCEVT -split "`n") { $tt, $tn, $ti = $x -split '\|', 3; $ev += [pscustomobject]@{ Name = $tn; Img = $ti; Time = [datetime]$tt } }
+  }
+  # A Windows feature update writes every service again in the same second, the attacker's ManageEngine included, so
+  # Steam, NVIDIA and game anti-cheat services looked installed together with it (WAZ-2VBFB, Dec 2026: 24 false
+  # warnings). A second with 10 or more installs, at least 5 of them not ManageEngine, is that rewrite, not an install.
+  $burst = @{}
+  foreach ($g in $ev | Group-Object { $_.Time.ToString('yyyy-MM-dd HH:mm:ss') }) {
+    if ($g.Count -ge 10 -and @($g.Group | Where-Object { "$($_.Name) $($_.Img)" -notmatch $rx }).Count -ge 5) { $burst[$g.Name] = $true }
+  }
+  $ev = @($ev | Where-Object { -not $burst[$_.Time.ToString('yyyy-MM-dd HH:mm:ss')] })
   $meTimes = @(); $bad = [ordered]@{}
   foreach ($e in $ev) {
-    $nm = [string]$e.Properties[0].Value; $img = [string]$e.Properties[1].Value
-    if ("$nm $img" -match $rx) { $meTimes += $e.TimeCreated; continue }
+    $nm = $e.Name; $img = $e.Img
+    if ("$nm $img" -match $rx) { $meTimes += $e.Time; continue }
     $p = Get-ImageFile $img
     if (-not (Test-HideImage $p) -or $img -match 'OPSWAT') { continue }
     $k = $p.ToLower()
-    if (-not $bad.Contains($k)) { $bad[$k] = @{ Path = $p; Name = $nm; N = 0; First = $e.TimeCreated; Last = $e.TimeCreated } }
+    if (-not $bad.Contains($k)) { $bad[$k] = @{ Path = $p; Name = $nm; N = 0; First = $e.Time; Last = $e.Time } }
     $b = $bad[$k]; $b.N++
-    if ($e.TimeCreated -lt $b.First) { $b.First = $e.TimeCreated }
-    if ($e.TimeCreated -gt $b.Last) { $b.Last = $e.TimeCreated }
+    if ($e.Time -lt $b.First) { $b.First = $e.Time }
+    if ($e.Time -gt $b.Last) { $b.Last = $e.Time }
   }
   foreach ($e in @(try { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'MsiInstaller'; Id = 1033, 11707; StartTime = $since } -MaxEvents 500 -ErrorAction Stop } catch {})) {
     if ("$($e.Message)" -match $rx) { $meTimes += $e.TimeCreated }
   }
   $script:MeTimes = $meTimes
-  $script:SvcEvents = @(foreach ($e in $ev) { $nm = [string]$e.Properties[0].Value; $img = [string]$e.Properties[1].Value
-    if ("$nm $img" -notmatch $rx) { [pscustomobject]@{ Name = $nm; Img = $img; Time = $e.TimeCreated } } })
+  $script:SvcEvents = @($ev | Where-Object { "$($_.Name) $($_.Img)" -notmatch $rx })
   foreach ($b in $bad.Values) {
     $p = $b.Path
     if ((Test-Path -LiteralPath $p -PathType Leaf) -and (Test-MicrosoftSigned $p)) { continue }
@@ -1153,14 +1164,12 @@ function Scan-ServiceHistory {
   # Other services installed within a day of the antivirus killer: kept as suspects for the opt-in sample upload
   # (a driver rewdmaca.sys appeared mid-infection on the WAJJE report PC, Nov 2026, and nothing looked at it).
   if ($script:BadSvcHist.Count) {
-    foreach ($e in $ev) {
-      $nm = [string]$e.Properties[0].Value; $img = [string]$e.Properties[1].Value
-      if ("$nm $img" -match $rx) { continue }
-      $p = Get-ImageFile $img
+    foreach ($e in $script:SvcEvents) {
+      $p = Get-ImageFile $e.Img
       if (-not $p -or $bad.Contains($p.ToLower())) { continue }
       foreach ($b in $script:BadSvcHist) {
-        if ($e.TimeCreated -ge $b.First.AddHours(-24) -and $e.TimeCreated -le $b.Last.AddHours(24)) {
-          $script:Suspects.Add([pscustomobject]@{ Path = $p; Prio = 2; When = $e.TimeCreated }); break
+        if ($e.Time -ge $b.First.AddHours(-24) -and $e.Time -le $b.Last.AddHours(24)) {
+          $script:Suspects.Add([pscustomobject]@{ Path = $p; Prio = 2; When = $e.Time }); break
         }
       }
     }

@@ -1486,6 +1486,23 @@ Check (Has $rT 'File' 'WARN' 'wazdcy\\Client\\safety\.exe$' "attacker's ManageEn
 & sc.exe delete WazNearMe | Out-Null; Remove-Item -LiteralPath 'C:\wazdcy' -Recurse -Force -ErrorAction SilentlyContinue
 Remove-MePlant 'MEOfficeTest4'
 
+Write-Host '=== Windows update rewrites every service in one second (WAZ-2VBFB, Dec 2026) ===' -ForegroundColor Cyan
+New-MePlant 'MEBurstTest'
+New-Item -ItemType Directory -Force -Path 'C:\wazgame' | Out-Null
+Set-Content 'C:\wazgame\game.exe' 'game service stand-in'; Set-Content 'C:\wazgame\near.exe' 'unknown program stand-in'
+$tB = (Get-Date).AddHours(-5).ToString('yyyy-MM-dd HH:mm:ss'); $tN = (Get-Date).AddHours(-10)
+$ev = @("$tB|ManageEngine UEMS - Agent|C:\Program Files (x86)\ManageEngine\UEMS_Agent\bin\dcagentservice.exe", "$tB|Waz Game Service|C:\wazgame\game.exe")
+for ($k = 0; $k -lt 10; $k++) { $ev += "$tB|Waz Filler $k|C:\Windows\System32\svchost.exe" }
+$ev += "$($tN.ToString('yyyy-MM-dd HH:mm:ss'))|ManageEngine UEMS - Agent|C:\Program Files (x86)\ManageEngine\UEMS_Agent\bin\dcagentservice.exe"
+$ev += "$($tN.AddMinutes(2).ToString('yyyy-MM-dd HH:mm:ss'))|Waz Near Service|C:\wazgame\near.exe"
+$env:WAZIP_TEST_SVCEVT = $ev -join "`n"
+$rB = Scan "$env:TEMP\xb1.json" -Owner Home
+$env:WAZIP_TEST_SVCEVT = $null
+Check (-not (Has $rB 'File' 'WARN' 'wazgame\\game\.exe$' "attacker's ManageEngine")) 'a service rewritten in the same second as 10+ others (Windows update) is not tied to ManageEngine'
+Check (Has $rB 'File' 'WARN' 'wazgame\\near\.exe$' '2 minute\(s\) after') 'a service installed on its own 2 minutes after ManageEngine is still a warning'
+Remove-Item -LiteralPath 'C:\wazgame' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-MePlant 'MEBurstTest'
+
 Write-Host '=== Hiding folders, service-install history, linked task, zips (opt-in reports, Nov 2026) ===' -ForegroundColor Cyan
 $libU = 'C:\Users\Public\Libraries\1&]!])^}[!!]%[#~##41242331885'
 [IO.Directory]::CreateDirectory($libU) | Out-Null
