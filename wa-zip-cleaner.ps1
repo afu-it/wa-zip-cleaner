@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.18.145'
+$Version = '2026.12.21.146'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -1401,6 +1401,7 @@ function Scan-Persistence {
   }
   Scan-DefenderExclusions
   Scan-DefenderHistory
+  Scan-LeftLoaders
   Scan-RanPrograms
   Scan-WindowsResources
   $startups = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp")
@@ -1681,6 +1682,44 @@ function Find-DefenderLureZip($pairs) {
 
 # Defender's own log keeps what it found, when it was switched off and which exclusions were added,
 # even after the malware removed its exclusions again. Only events since the last clean-up count.
+# A program started at logon from C:\Users\Public, or from the folder of a file Defender caught. WAZ-HC5MR (Dec 2026):
+# Defender removed C:\Users\Public\Qt5Core.dll, but the loader svchostsr.exe and its Run value RunApp stayed, and
+# "Qt5Core.dll was not found" popped up after every restart. 69ZDX and 7A6VM had the same Run value and it was missed.
+function Scan-LeftLoaders {
+  $starts = @()
+  $keys = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
+            'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce')
+  foreach ($h in Get-UserHives) { $keys += "$h\Software\Microsoft\Windows\CurrentVersion\Run", "$h\Software\Microsoft\Windows\CurrentVersion\RunOnce" }
+  foreach ($k in $keys) {
+    $it = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+    if (-not $it) { continue }
+    foreach ($n in $it.GetValueNames()) { $starts += [pscustomobject]@{ Kind = 'RegValue'; Target = "$k|$n"; Label = "auto-start $n"; Cmd = [string]$it.GetValue($n); Extra = $null } }
+  }
+  foreach ($t in Get-WazTasks) {
+    $starts += [pscustomobject]@{ Kind = 'Task'; Target = "$($t.TaskPath)$($t.TaskName)"; Label = "scheduled task $($t.TaskName)"; Cmd = "$($t.Txt)"; Extra = @{ Path = $t.TaskPath; Name = $t.TaskName } }
+  }
+  $pub = "$env:SystemDrive\Users\Public\"
+  foreach ($st in $starts) {
+    foreach ($p in @(Get-CmdPaths $st.Cmd)) {
+      # 69ZDX: the value was written as C:\\Users\Public\svchostsr.exe.
+      $p = $p -replace '\\{2,}', '\'
+      if ($p -notmatch '(?i)\.(exe|dll|scr|bat|cmd|vbs|js|ps1|com)$' -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+      $why = $null
+      if ($p.StartsWith($pub, [StringComparison]::OrdinalIgnoreCase)) {
+        $why = "Program in C:\Users\Public started by $($st.Label). Real programs never start from the shared Public folder; the WhatsApp malware does (svchostsr.exe, WAZ-HC5MR)."
+      } elseif ($script:DefDirs -contains (Split-Path $p -Parent) -and $p -match '(?i)\\(Users|ProgramData)\\' -and $p -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)\\' -and -not (Test-MicrosoftSigned $p)) {
+        $why = "Program started by $($st.Label), in the same folder as a file Windows Defender caught: the loader Defender left behind."
+      }
+      if (-not $why) { continue }
+      Add-Finding $st.Kind 'HIGH' $st.Target "$why Command: $($st.Cmd)" $st.Extra
+      Add-Finding 'File' 'HIGH' $p $why
+      foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)" -ieq $p })) {
+        Add-Finding 'Process' 'HIGH' "$($pr.ProcessName) (PID $($pr.Id))" "Program running from $p ($($st.Label))" @{ Pid = $pr.Id; Path = $pr.Path }
+      }
+      break
+    }
+  }
+}
 function Scan-DefenderHistory {
   $ev = @(try { Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117, 5001, 5007; StartTime = $HistorySince } -MaxEvents 500 -ErrorAction Stop } catch { })
   $det = [ordered]@{}; $rtp = @(); $defPaths = @()
@@ -1733,6 +1772,11 @@ function Scan-DefenderHistory {
     Add-Finding 'Info' 'WARN' "Defender detected: $t" "Windows Defender found this $($det[$t].Count) time(s), last on $($det[$t].Last): $($det[$t].Path)"
   }
   Find-DefenderLureZip $defPaths
+  # Folders Defender caught a file in, for Scan-LeftLoaders.
+  $script:DefDirs = @(foreach ($dp in $defPaths) { foreach ($one in @(([string]$dp[1]) -split ';')) {
+    $one = $one.Trim() -replace '^\w+:_', ''
+    if ($one -match '^[A-Za-z]:\\' -and $one -notmatch '->') { Split-Path $one -Parent }
+  } })
   foreach ($dp in $defPaths) {
     foreach ($one in @(([string]$dp[1]) -split ';')) {
       $one = $one.Trim() -replace '^\w+:_', ''

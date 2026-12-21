@@ -989,6 +989,36 @@ Stop-Process -Id $upP.Id -Force -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'WazPainterTask' -Confirm:$false -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path $runU -Name 'WazPainterUpdater', 'WazTeamsTest' -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $upDir -Recurse -Force -ErrorAction SilentlyContinue
+# Loader left in C:\Users\Public after Defender took its DLL (WAZ-HC5MR, Dec 2026: svchostsr.exe + Run value RunApp,
+# "Qt5Core.dll was not found" after every restart). 69ZDX wrote the value with a double backslash.
+$pubExe = 'C:\Users\Public\wazsvchostsr.exe'
+Copy-Item "$env:SystemRoot\System32\PING.EXE" $pubExe
+Set-ItemProperty -Path $runU -Name 'WazRunApp' -Value 'C:\\Users\Public\wazsvchostsr.exe'
+Register-ScheduledTask -TaskName 'WazPubGuard' -Action (New-ScheduledTaskAction -Execute $pubExe) -Force | Out-Null
+$pubP = Start-Process $pubExe -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
+# A program next to a file Defender caught (Qt5Core.dll), and one in another folder Defender never touched.
+$qtDir = Join-Path $env:ProgramData 'WazQtHost'; $okDir = Join-Path $env:ProgramData 'WazQtClean'
+New-Item -ItemType Directory -Force -Path $qtDir, $okDir | Out-Null
+Set-Content "$qtDir\start.bat" '@echo off'; Set-Content "$okDir\start.bat" '@echo off'
+Set-ItemProperty -Path $runU -Name 'WazQtHost' -Value "`"$qtDir\start.bat`""
+Set-ItemProperty -Path $runU -Name 'WazQtClean' -Value "`"$okDir\start.bat`""
+$oldDefDet2 = $env:WAZIP_TEST_DEFDET
+$env:WAZIP_TEST_DEFDET = "Trojan:Win32/Wacatac.B!ml|file:_$qtDir\Qt5Core.dll"
+$rL1 = Scan "$env:TEMP\xl1.json"
+Check (Has $rL1 'RegValue' 'HIGH' 'WazRunApp$' 'Public folder') 'auto-start of a program in C:\Users\Public is HIGH'
+Check (Has $rL1 'Task' 'HIGH' 'WazPubGuard$' 'Public folder') 'task running a program in C:\Users\Public is HIGH'
+Check (Has $rL1 'File' 'HIGH' 'Public\\wazsvchostsr\.exe$') 'the Public loader file is HIGH'
+Check (Has $rL1 'Process' 'HIGH' 'wazsvchostsr') 'the running Public loader is HIGH'
+Check (Has $rL1 'RegValue' 'HIGH' 'WazQtHost$' 'Defender caught') 'auto-start next to a file Defender caught is HIGH'
+Check (-not (Has $rL1 'RegValue' 'HIGH' 'WazQtClean$')) 'auto-start in a folder Defender never touched is not flagged'
+$rL2 = Scan "$env:TEMP\xl2.json" -Fix
+Check (-not (Test-Path -LiteralPath $pubExe) -and -not (Get-ItemProperty -Path $runU -Name 'WazRunApp' -ErrorAction SilentlyContinue) -and -not (Get-ScheduledTask -TaskName 'WazPubGuard' -ErrorAction SilentlyContinue)) 'Public loader, its auto-start and task removed by -Fix'
+Check (-not (Test-Path -LiteralPath "$qtDir\start.bat") -and (Test-Path -LiteralPath "$okDir\start.bat")) 'loader next to the Defender hit removed, the clean one kept'
+$env:WAZIP_TEST_DEFDET = $oldDefDet2
+Stop-Process -Id $pubP.Id -Force -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName 'WazPubGuard' -Confirm:$false -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WazRunApp', 'WazQtHost', 'WazQtClean' -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $pubExe, $qtDir, $okDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== -Fix turns the admin prompt (UAC) back on ===' -ForegroundColor Cyan
 $uacKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
