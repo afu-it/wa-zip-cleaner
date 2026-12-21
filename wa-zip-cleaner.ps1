@@ -2219,7 +2219,8 @@ function Register-DeleteOnRestart([string]$p) {
     }
     $all += $p
     $ok = 0
-    foreach ($x in $all) { if ([WaZip.MoveFile]::MoveFileEx($x, $null, 4)) { $ok++ } }  # 4 = MOVEFILE_DELAY_UNTIL_REBOOT
+    # [NullString]: PowerShell passes a plain $null to a string parameter as "", and MoveFileEx then fails.
+    foreach ($x in $all) { if ([WaZip.MoveFile]::MoveFileEx($x, [NullString]::Value, 4)) { $ok++ } }  # 4 = MOVEFILE_DELAY_UNTIL_REBOOT
     return ($ok -eq $all.Count)
   } catch { return $false }
 }
