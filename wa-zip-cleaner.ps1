@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.21.146'
+$Version = '2026.12.21.147'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -2200,6 +2200,29 @@ $IpgAgain = $false
 $IpgBlocked = $false
 $IpgSysSvc = @{}
 
+# A file or folder still locked after the clean-up is deleted by Windows at the next restart, before anything can
+# lock it again. WAZ-4b940f (Dec 2026): the Ping32 NSEC folder failed three times, Safe Mode included.
+function Register-DeleteOnRestart([string]$p) {
+  # Never a file a service still starts: Windows could fail to boot without its driver.
+  foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
+    $img = [string](Get-ItemProperty -LiteralPath $svc.PSPath -ErrorAction SilentlyContinue).ImagePath
+    if ($img -and (Get-ImageFile $img) -and (Get-ImageFile $img).StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+  }
+  try {
+    if (-not ('WaZip.MoveFile' -as [type])) {
+      Add-Type -Namespace WaZip -Name MoveFile -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string a, string b, int f);'
+    }
+    $all = @()
+    if (Test-Path -LiteralPath $p -PathType Container) {
+      $all += @(Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+      $all += @(Get-ChildItem -LiteralPath $p -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName })
+    }
+    $all += $p
+    $ok = 0
+    foreach ($x in $all) { if ([WaZip.MoveFile]::MoveFileEx($x, $null, 4)) { $ok++ } }  # 4 = MOVEFILE_DELAY_UNTIL_REBOOT
+    return ($ok -eq $all.Count)
+  } catch { return $false }
+}
 function Test-MicrosoftSigned([string]$p) {
   $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue
   [bool]($s -and $s.Status -eq 'Valid' -and [string]$s.SignerCertificate.Subject -match 'O=Microsoft Corporation')
@@ -2990,11 +3013,15 @@ function Invoke-Fix($qdir) {
       if ($done) { Say "  OK  $($f.Kind): $($f.Target)" "  OK  $($f.Kind): $($f.Target)" Green }
     } catch {
       # Failed items go in the manifest too, so the report shows what is still on the PC (RA477 report, Nov 2026).
-      $log.Add(@{ Kind = 'Failed'; Target = "$($f.Target)"; Item = $f.Kind; Error = "$($_.Exception.Message)" })
+      $err = "$($_.Exception.Message)"
+      $later = $f.Kind -eq 'File' -and "$($f.Target)" -match '^[A-Za-z]:\\' -and (Test-Path -LiteralPath $f.Target) -and (Register-DeleteOnRestart $f.Target)
+      if ($later) { $err += ' (set to be deleted at the next restart)' }
+      $log.Add(@{ Kind = 'Failed'; Target = "$($f.Target)"; Item = $f.Kind; Error = $err })
       if ($f.Detail -match 'ManageEngine') { $script:MeLeft += $f.Target }
       if ($f.Kind -eq 'File') { $script:FileLeft += $f.Target }
       if ($f.Detail -match '^IP-guard (file|service)$') { $script:IpgFail += $f.Target }
-      Say "  GAGAL $($f.Kind): $($f.Target) - $($_.Exception.Message) (cuba restart & jalankan semula)" "  FAILED $($f.Kind): $($f.Target) (restart and run again)" Red
+      if ($later) { Say "  DIKUNCI $($f.Kind): $($f.Target) - Windows akan padam dia bila PC restart." "  LOCKED $($f.Kind): $($f.Target) - Windows will delete it when the PC restarts." Yellow }
+      else { Say "  GAGAL $($f.Kind): $($f.Target) - $($_.Exception.Message) (cuba restart & jalankan semula)" "  FAILED $($f.Kind): $($f.Target) (restart and run again)" Red }
     }
   }
   # A hiding folder must be gone after the clean-up; one that is still there goes to the Safe Mode / recovery list.
@@ -3607,7 +3634,10 @@ function Send-WazSample($s) {
     if ($s.Ext -match '^\.[a-z0-9]{1,6}$') { $h['X-File-Ext'] = $s.Ext }
     if ($script:LastReportId) { $h['X-Report-Id'] = $script:LastReportId }
     if ($s.Suspect) { $h['X-Sample-Kind'] = 'suspect' }
-    $r = Invoke-WebRequest -Uri $SampleUrl -Method Post -InFile $s.Path -Headers $h -ContentType 'application/octet-stream' -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop
+    # Bytes, not -InFile: Windows PowerShell opens -InFile for writing too, so a read-only file failed with
+    # "Access to the path is denied" (WAZ-BE9PD, Dec 2026: the quarantined svchostsr.exe).
+    $body = [IO.File]::ReadAllBytes($s.Path)
+    $r = Invoke-WebRequest -Uri $SampleUrl -Method Post -Body $body -Headers $h -ContentType 'application/octet-stream' -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop
     $c = $r.Content
     if ($c -is [byte[]]) { $c = [Text.Encoding]::UTF8.GetString($c) }
     if ("$c" -match '"ok"\s*:\s*true') { return '' }

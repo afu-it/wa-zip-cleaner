@@ -1608,6 +1608,14 @@ Check ((Test-Path -LiteralPath $zDoc) -and (Test-Path -LiteralPath $zRar)) 'What
 $mf4 = Get-ChildItem $q -Recurse -Filter manifest.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
 $mfItems = @(); if ($mf4) { $mfItems = @(Get-Content -Raw $mf4.FullName | ConvertFrom-Json | ForEach-Object { $_ }) }
 Check ([bool]($mfItems | Where-Object { $_.Kind -eq 'Failed' -and $_.Target -match 'Click here to view9\.zip$' })) 'item that could not be removed is listed in the manifest'
+# A locked item is left for Windows to delete at the next restart (WAZ-4b940f, Dec 2026: Ping32 NSEC folder).
+Check ([bool]($mfItems | Where-Object { $_.Kind -eq 'Failed' -and $_.Target -match 'Click here to view9\.zip$' -and $_.Error -match 'next restart' })) 'locked item is set to be deleted at the next restart'
+$pfro = @((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations)
+Check ([bool]($pfro | Where-Object { $_ -match 'Click here to view9\.zip$' })) 'Windows has the locked item on its delete-at-restart list'
+# Take it off again: the CI machine must not lose the file on a later restart of this test.
+$keep = @(); for ($pi = 0; $pi + 1 -lt $pfro.Count; $pi += 2) { if ($pfro[$pi] -notmatch 'Click here to view9\.zip$') { $keep += $pfro[$pi], $pfro[$pi + 1] } }
+if ($keep.Count) { Set-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -Value ([string[]]$keep) -Type MultiString }
+else { Remove-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue }
 Stop-Process -Id $locker9.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
 if ($mf4) {
   & powershell -NoProfile -ExecutionPolicy Bypass -File $tool -Restore -Manifest $mf4.FullName | Out-Host
@@ -1779,6 +1787,8 @@ $susDir = "$env:ProgramData\WazSuspect"
 New-Item -ItemType Directory -Force -Path $susDir | Out-Null
 $susDrv = "$susDir\wazsusdrv.sys"; $susDef = "$susDir\IS.dll"; $susDoc = "$susDir\readme.docx"
 Set-Content $susDrv 'suspect driver stand-in'; Set-Content $susDef 'defender detected stand-in'; Set-Content $susDoc 'document stand-in'
+# Read-only, like the quarantined svchostsr.exe that failed to send (WAZ-BE9PD, Dec 2026).
+(Get-Item -LiteralPath $susDef).IsReadOnly = $true
 & sc.exe create WazGoneNear type= kernel start= demand binPath= ($goneLib + '\5=!=[)](gone') | Out-Null
 & sc.exe delete WazGoneNear | Out-Null
 & sc.exe create WazSusDrv type= kernel start= demand binPath= $susDrv | Out-Null
