@@ -1865,6 +1865,23 @@ Remove-Item Env:\WAZIP_TEST_MELEFT
 Check ((Test-Path $safeDry) -and ((Get-Content -Raw $safeDry) -match 'safeauto .*self-protection')) 'locked ManageEngine MEARWService goes straight to Safe Mode'
 Check ((Test-Path "$env:TEMP\x47me.out") -and (Select-String -LiteralPath "$env:TEMP\x47me.out" -SimpleMatch 'ManageEngine penggodam kunci dirinya' -Quiet)) 'Safe Mode reason explained in plain Malay'
 Remove-Item -LiteralPath $safeDry, "$env:TEMP\x47me.out", "$qR\safeauto-queued.txt" -Force -ErrorAction SilentlyContinue
+# v148 (AFU, Dec 2026): any item Windows blocks goes straight to Safe Mode, no "type 1" choice (WAZ-NQLTR).
+$nDll3 = "$env:TEMP\hs_rt32_waznrc03.dll"; Set-Content $nDll3 'dummy'; (Get-Item -LiteralPath $nDll3 -Force).Attributes = 'Hidden, System'
+$env:WAZIP_TEST_MELEFT = 'ManageEngine UEMS - Agent'
+$rBl = Scan "$env:TEMP\x47bl.json" -Fix -Root $qR -Out "$env:TEMP\x47bl.out"
+$sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
+Check ($sd -match 'safeauto .*Windows blocks') "blocked leftovers go straight to Safe Mode without asking ($("$sd".Trim()))"
+Check ((Test-Path "$env:TEMP\x47bl.out") -and (Select-String -LiteralPath "$env:TEMP\x47bl.out" -SimpleMatch 'SIMPAN kerja anda' -Quiet)) 'automatic Safe Mode tells the user to save their work first'
+# Safe Mode set up last time never started: keep the choice instead of restarting into it again.
+Remove-Item -LiteralPath $safeDry -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath "$qR\safeauto-ran.txt" -Force -ErrorAction SilentlyContinue
+Set-Content -LiteralPath "$qR\safeauto-queued.txt" -Value 'queued 2026-12-21T19:06:00'
+$nDll4 = "$env:TEMP\hs_rt32_waznrc04.dll"; Set-Content $nDll4 'dummy'; (Get-Item -LiteralPath $nDll4 -Force).Attributes = 'Hidden, System'
+$rBl2 = Scan "$env:TEMP\x47bl2.json" -Fix -Root $qR
+Remove-Item Env:\WAZIP_TEST_MELEFT
+$sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
+Check ($sd -notmatch 'safeauto') "Safe Mode that did not start last time is not forced again ($("$sd".Trim()))"
+Remove-Item -LiteralPath $safeDry, "$env:TEMP\x47bl.out", "$qR\safeauto-queued.txt", $nDll3, $nDll4 -Force -ErrorAction SilentlyContinue
 # An earlier clean-up stopped a malware process; now a loader process is running again.
 $oldD = Join-Path $qR '20200101-000000'; New-Item -ItemType Directory -Force -Path $oldD | Out-Null
 '[{"Kind":"Process","Target":"RuntimeBroker.exe (PID 1)"}]' | Out-File -Encoding UTF8 (Join-Path $oldD 'manifest.json')

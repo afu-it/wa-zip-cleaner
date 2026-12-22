@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.21.147'
+$Version = '2026.12.22.148'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -4128,11 +4128,11 @@ if ($Findings | Where-Object { $_.Target -match '^IP-guard' -and $_.Severity -eq
       if ($IpgNetLeft) { Say "Penapis rangkaian IP-guard masih ada: $($IpgNetLeft -join ', '). Jalankan tool ni sekali lagi dalam Windows biasa dan taip Y." "IP-guard network filter still installed: $($IpgNetLeft -join ', '). Run this tool again in normal Windows and type Y." Yellow }
     }
   } elseif ($Fix) {
-    Say 'Server IP-guard dah disekat. Dia melawan bila Windows hidup, jadi pilih 1 di bawah: PC restart ke Safe Mode dan tool buang dia di situ. Log masuk guna PASSWORD akaun Windows (bukan PIN).' `
-        'The IP-guard server is blocked. It fights back while Windows runs, so choose 1 below: the PC restarts into Safe Mode and the tool removes it there. Sign in with your Windows account PASSWORD (not PIN).' Yellow
+    Say 'Server IP-guard dah disekat. Dia melawan bila Windows hidup, jadi tool akan restart PC ke Safe Mode sendiri dan buang dia di situ. Log masuk guna PASSWORD akaun Windows (bukan PIN).' `
+        'The IP-guard server is blocked. It fights back while Windows runs, so the tool restarts the PC into Safe Mode by itself and removes it there. Sign in with your Windows account PASSWORD (not PIN).' Yellow
   } else {
-    Say 'IP-guard (program pengintip) dijumpai. Dia rakam skrin, apa yang ditaip, emel dan internet. Taip Y: tool sekat server dia, kemudian pilih 1 untuk restart ke Safe Mode dan buang dia. Pastikan anda ingat PASSWORD akaun Windows (bukan PIN).' `
-        'IP-guard (a spy program) was found. It records the screen, typing, email and internet traffic. Type Y: the tool blocks its server, then choose 1 to restart into Safe Mode and remove it. Make sure you know your Windows account PASSWORD (not PIN).' Red
+    Say 'IP-guard (program pengintip) dijumpai. Dia rakam skrin, apa yang ditaip, emel dan internet. Taip Y: tool sekat server dia, kemudian restart ke Safe Mode sendiri dan buang dia. Pastikan anda ingat PASSWORD akaun Windows (bukan PIN).' `
+        'IP-guard (a spy program) was found. It records the screen, typing, email and internet traffic. Type Y: the tool blocks its server, then restarts into Safe Mode by itself and removes it. Make sure you know your Windows account PASSWORD (not PIN).' Red
   }
 }
 # Changing the boot settings (safeboot) makes BitLocker ask for the 48-digit recovery key on the next start, and most
@@ -4170,8 +4170,8 @@ function Invoke-UpdateRestart {
   if (Test-Path -LiteralPath $mark) {
     Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue
     if ($dry) { Add-Content -LiteralPath $dry -Value "update-still-pending $stamp" }
-    Say 'Update Windows masih belum siap walaupun PC dah restart. Halaman Windows Update akan dibuka: tekan "Restart now" (atau "Install now" dulu kalau ada), tunggu PC masuk Windows biasa, kemudian jalankan tool ni sekali lagi dan pilih 1.' `
-        'The Windows update is still waiting even after the restart. The Windows Update page will open: click "Restart now" (or "Install now" first if shown), wait for normal Windows, then run this tool again and choose 1.' Yellow
+    Say 'Update Windows masih belum siap walaupun PC dah restart. Halaman Windows Update akan dibuka: tekan "Restart now" (atau "Install now" dulu kalau ada), tunggu PC masuk Windows biasa, kemudian jalankan tool ni sekali lagi dan taip Y.' `
+        'The Windows update is still waiting even after the restart. The Windows Update page will open: click "Restart now" (or "Install now" first if shown), wait for normal Windows, then run this tool again and type Y.' Yellow
     if (-not $dry) { Start-Process 'ms-settings:windowsupdate' -ErrorAction SilentlyContinue }
     return
   }
@@ -4179,8 +4179,8 @@ function Invoke-UpdateRestart {
     [string](Read-Host 'Taip R dan Enter untuk restart sekarang (tool jalan sendiri lepas restart) (Type R and Enter to restart now; the tool runs again by itself)')
   }
   if ("$ans".Trim() -ne 'R') {
-    Say 'INGAT: Safe Mode TIDAK dimulakan. Buat Start > Power > Update and restart dulu, kemudian jalankan tool ni sekali lagi dan pilih 1.' `
-        'REMEMBER: Safe Mode was NOT started. Do Start > Power > Update and restart first, then run this tool again and choose 1.' Yellow
+    Say 'INGAT: Safe Mode TIDAK dimulakan. Buat Start > Power > Update and restart dulu, kemudian jalankan tool ni sekali lagi dan taip Y.' `
+        'REMEMBER: Safe Mode was NOT started. Do Start > Power > Update and restart first, then run this tool again and type Y.' Yellow
     return
   }
   $copy = Join-Path $QuarantineRoot 'wa-zip-cleaner.ps1'
@@ -4194,8 +4194,8 @@ function Invoke-UpdateRestart {
     Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'WAZipAfterUpdate' -Value $cmd -ErrorAction Stop
     Set-Content -LiteralPath $mark -Value $stamp -ErrorAction Stop
   } catch {
-    Say "Tak dapat sediakan restart auto ($($_.Exception.Message)). Buat Start > Power > Update and restart, kemudian jalankan tool ni sekali lagi dan pilih 1." `
-        "Could not set up the automatic restart ($($_.Exception.Message)). Do Start > Power > Update and restart, then run this tool again and choose 1." Red
+    Say "Tak dapat sediakan restart auto ($($_.Exception.Message)). Buat Start > Power > Update and restart, kemudian jalankan tool ni sekali lagi dan taip Y." `
+        "Could not set up the automatic restart ($($_.Exception.Message)). Do Start > Power > Update and restart, then run this tool again and type Y." Red
     return
   }
   Say 'PC akan restart dan siapkan update (boleh ambil 5-20 minit, JANGAN tutup PC). Lepas log masuk, tool ni jalan sendiri dan sambung bersihkan.' `
@@ -4217,8 +4217,8 @@ function Start-SafeAuto {
   if (-not $updPending) { Remove-Item -LiteralPath (Join-Path $QuarantineRoot 'update-restart.txt') -Force -ErrorAction SilentlyContinue }
   if ($updPending) {
     Write-Host ''
-    Say 'Windows ada UPDATE yang belum siap. Kalau masuk Safe Mode sekarang, update tu gagal dan keluar skrin hitam "Something didn''t go as planned". Buat ni dulu: Start > Power > Update and restart. Tunggu sampai masuk Windows biasa, kemudian jalankan tool ni sekali lagi dan pilih 1.' `
-        'Windows has an UPDATE waiting to finish. Going into Safe Mode now makes it fail with a black "Something didn''t go as planned" screen. Do this first: Start > Power > Update and restart. Wait until normal Windows is back, then run this tool again and choose 1.' Yellow
+    Say 'Windows ada UPDATE yang belum siap. Kalau masuk Safe Mode sekarang, update tu gagal dan keluar skrin hitam "Something didn''t go as planned". Buat ni dulu: Start > Power > Update and restart. Tunggu sampai masuk Windows biasa, kemudian jalankan tool ni sekali lagi dan taip Y.' `
+        'Windows has an UPDATE waiting to finish. Going into Safe Mode now makes it fail with a black "Something didn''t go as planned" screen. Do this first: Start > Power > Update and restart. Wait until normal Windows is back, then run this tool again and type Y.' Yellow
   }
   if (-not $SafeAuto -and $Findings.Count) {
     $script:LastReportId = $null; $script:ReportDeclined = $false
@@ -4283,11 +4283,15 @@ function Start-SafeAuto {
   while ((Get-Date) -lt $end) { Remove-IpgSafeBoot; Start-Sleep -Milliseconds 100 }
 }
 if ($SafeAuto) { Invoke-ReportOffer }
-$blocked = $Fix -and ($script:SvcLeft -or $script:MeLeft -or $IpgPending -or $IpgBlocked)
+$blocked = $Fix -and ($script:SvcLeft -or $script:MeLeft -or $IpgPending -or $IpgBlocked -or $env:WAZIP_TEST_MELEFT)
 # ManageEngine's anti-ransomware part (MEARWService) protects itself, so it always blocks the online clean-up.
 # 83ZM9, M2USF and DBUAY (Nov 2026) all stopped at "type 1"; only DBUAY went on to Safe Mode. Go there by itself.
 $meStuck = @(@($script:MeLeft) + @($script:SvcLeft) + @($env:WAZIP_TEST_MELEFT) | Where-Object { "$_" -match '(?i)MEARW' })
 if ($Fix -and -not $SafeAuto -and -not $script:Recur -and $meStuck.Count) { $script:Recur = 'ManageEngine self-protection blocks the clean-up' }
+# AFU, Dec 2026: no "type 1" choice when Windows blocks the clean-up either. The first screen already says the PC may
+# restart into Safe Mode by itself, and WAZ-NQLTR (21/12) stopped at the choice with IP-guard still running.
+# A Safe Mode that did not start last time keeps the choice, so such a PC is not sent into it again on every run.
+if ($blocked -and -not $SafeAuto -and -not $script:Recur -and -not $script:SafeMissed) { $script:Recur = 'Windows blocks the clean-up' }
 if ($SafeAuto -and $IpgAgain) {
   Start-SafeAuto
 } elseif ($SafeAuto) {
@@ -4308,6 +4312,9 @@ if ($SafeAuto -and $IpgAgain) {
   if ($script:Recur -match 'self-protection') {
     Say 'ManageEngine penggodam kunci dirinya, jadi Windows biasa tak boleh buang dia. Tool akan restart ke Safe Mode untuk buang dia bila dia tak berjalan.' `
         'The attacker''s ManageEngine locks itself, so normal Windows cannot remove it. The tool restarts into Safe Mode to remove it while it is not running.' Yellow
+  } elseif ($script:Recur -match 'Windows blocks') {
+    Say 'Windows halang tool buang beberapa benda sebab program jahat masih berjalan. Tool akan restart ke Safe Mode untuk buang dia bila dia tak berjalan. SIMPAN kerja anda dan tutup program lain sekarang.' `
+        'Windows stops the tool from removing some items because the malware is still running. The tool restarts into Safe Mode to remove it while it is not running. SAVE your work and close other programs now.' Yellow
   } elseif ($script:Recur -match 'again and again') {
     Say 'Virus masih aktif: dia pasang semula pembunuh antivirus berulang kali. Tool akan restart ke Safe Mode untuk buang dia bila dia tak berjalan.' `
         'The virus is still active: it keeps reinstalling the antivirus killer. The tool restarts into Safe Mode to remove it while it is not running.' Yellow
