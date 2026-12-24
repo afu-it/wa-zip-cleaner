@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.22.148'
+$Version = '2026.12.24.149'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
@@ -533,8 +533,9 @@ function Show-Tag([string]$text, [string]$fg, [string]$bg) {
   Write-Host ' ' -NoNewline
   Write-Host " $text " -ForegroundColor $fg -BackgroundColor $bg
 }
-# Progress bar 0-100% at the top of the window while the scan runs (AFU, Nov 2026: victims could not tell the scan
-# was still moving during the long file step). Write-Progress stays out of the transcript, so scan.log is unchanged.
+# Progress 0-100% in the window title while the scan runs (AFU, Nov 2026: victims could not tell the scan
+# was still moving during the long file step). Dec 2026: Write-Progress moved to the title. On Windows 10 its bar redrew
+# old lines over the RESULT list, so a victim could not read what BAHAYA was (WAZ-YGELB, 22/12). The title never touches the text.
 # Each step owns a slice of the bar; the file step is most of the time, so it owns most of the bar.
 $ProgSlice = @(0, 4, 4, 6, 8, 8, 60, 5, 5)
 $script:Prog = @{ On = $false; Base = 0; Span = 0; Frac = 0.0; Step = ''; Sub = ''; Files = 0; Last = [Diagnostics.Stopwatch]::StartNew() }
@@ -546,7 +547,7 @@ function Show-Prog([switch]$Force) {
   $st = "$pct%  $($p.Step)"
   if ($p.Sub) { $st += "  -  $($p.Sub)" }
   if ($p.Files) { $st += "  ($($p.Files.ToString('N0')) fail / files)" }
-  try { Write-Progress -Id 1 -Activity 'Mengimbas PC (Scanning the PC)' -Status $st -PercentComplete $pct } catch {}
+  try { $Host.UI.RawUI.WindowTitle = "$st - WA-ZIP Cleaner v$Version" } catch {}
 }
 # Part of the current step done (0..1), with an optional folder name shown under the bar.
 function Set-Prog([double]$frac, [string]$sub) { $script:Prog.Frac = $frac; if ($PSBoundParameters.ContainsKey('sub')) { $script:Prog.Sub = $sub }; Show-Prog }
@@ -567,7 +568,7 @@ function Invoke-Step([int]$n, [string]$ms, [scriptblock]$run) {
     & $run 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Add-StepError ("$($_.Exception.Message)" -replace '\s+', ' ') } else { $_ } }
   } catch { Add-StepError ("$($_.Exception.Message)" -replace '\s+', ' ') }
   $script:Prog.Frac = 1.0; $script:Prog.Sub = ''; Show-Prog -Force
-  if ($n -ge 8) { $script:Prog.On = $false; try { Write-Progress -Id 1 -Activity 'Mengimbas PC (Scanning the PC)' -Completed } catch {} }
+  if ($n -ge 8) { $script:Prog.On = $false; try { $Host.UI.RawUI.WindowTitle = "WA-ZIP Cleaner v$Version" } catch {} }
   if (-not $script:MidLine) { Write-Host (' ' * 48) -NoNewline }
   $script:MidLine = $false
   $new = @($Findings | Select-Object -Skip $before | Where-Object Severity -ne 'OLD')
@@ -673,6 +674,39 @@ $WarnHelp = @(
 function Get-WarnHelp($f) {
   $txt = "$($f.Kind)|$($f.Target)|$($f.Detail)"
   foreach ($h in $WarnHelp) { if ($txt -match $h[0]) { return $h } }
+}
+# Plain-Malay meaning for each BAHAYA (HIGH) item. Before Dec 2026 only AMARAN had one, so a victim saw BAHAYA with just an
+# English line and asked what it was (WAZ-YGELB, 22/12: a KMS crack exclusion). Specific matches first, then one per kind.
+$HighHelp = @(
+  ,@('Windows activation crack \(KMS\)', 'Pengecualian ni dibuat oleh alat crack aktivasi Windows (KMS), bukan penggodam WhatsApp. Ia suruh antivirus abaikan fail crack tu.')
+  ,@('UltraViewer', 'Program kawalan jauh UltraViewer. Penggodam guna dia untuk kawal PC anda dari jauh.')
+  ,@('Ping32', 'Program kawalan jauh Ping32. Penggodam kempen VBS WhatsApp pasang dia untuk kawal dan intai PC anda.')
+  ,@('ManageEngine', 'ManageEngine yang penggodam pasang untuk kawal PC anda dari jauh.')
+  ,@('chromedriver|Selenium', 'Alat untuk kawal Chrome secara automatik. Worm WhatsApp guna ni untuk hantar mesej kepada semua kenalan anda.')
+  ,@('vulnerable driver|LOLDrivers|antivirus killer', 'Driver yang penggodam guna untuk matikan antivirus.')
+  ,@('^Vhd\||VHD|virtual disk', 'Fail cakera maya. Malware ZIP WhatsApp sorok dirinya dalam fail macam ni.')
+  ,@('^File\|', 'Fail virus, atau fail yang virus guna.')
+  ,@('^Process\|', 'Program virus yang sedang berjalan di PC ni.')
+  ,@('^Service\|', 'Servis Windows yang virus pasang supaya dia jalan sendiri setiap kali PC hidup.')
+  ,@('^Task\|', 'Tugas berjadual yang virus buat supaya dia jalan sendiri ikut masa atau bila PC hidup.')
+  ,@('^Reg(Value|Key)\|', 'Tetapan Windows (registry) yang virus guna untuk jalan sendiri atau sorok diri.')
+  ,@('^DefExcl\|', 'Antivirus disuruh abaikan tempat ni, jadi virus di situ tak diperiksa.')
+  ,@('^WaSession\|', 'Login WhatsApp Web dalam browser PC ni. Penggodam boleh curi dia dan guna WhatsApp anda.')
+  ,@('^Wmi\|', 'Tetapan tersorok Windows (WMI) yang jalankan virus secara automatik.')
+  ,@('^WinRE\|', 'Virus sorok diri dalam folder pemulihan Windows, supaya "Reset this PC" pasang dia balik.')
+  ,@('^Cert\|', 'Sijil palsu yang buat server penggodam nampak selamat di mata PC anda.')
+)
+function Get-HighHelp($f) {
+  # Info items are varied; their AMARAN help (IP-guard, remote control, UAC, antivirus off) already fits, both lines.
+  if ($f.Kind -eq 'Info') { return (Get-WarnHelp $f) }
+  $txt = "$($f.Kind)|$($f.Target)|$($f.Detail)"
+  $m = $null; foreach ($h in $HighHelp) { if ($txt -match $h[0]) { $m = $h[1]; break } }
+  if (-not $m) { return }
+  $do = if ($f.Kind -eq 'WaSession') {
+    $(if ($Fix) { 'Tool log keluar WhatsApp Web di PC ni sekarang.' } else { 'Taip Y bila ditanya: tool log keluar WhatsApp Web di PC ni.' }) + ' Lepas tu di phone: WhatsApp > Peranti dipaut > log keluar semua.'
+  } elseif ($Fix) { 'Tiada. Tool buang dia sekarang dan simpan backup (boleh pulih kalau perlu).' }
+  else { 'Taip Y bila ditanya: tool buang dia dan simpan backup (boleh pulih kalau perlu).' }
+  return ,@($null, $m, $do)
 }
 
 # Windows blue-screens when a process marked critical (BreakOnTermination) is killed.
@@ -3910,7 +3944,8 @@ foreach ($f in $Findings | Where-Object Severity -ne 'OLD') {
   Write-Host '  ' -NoNewline
   Write-Host " $t " -ForegroundColor $fg -BackgroundColor $bg -NoNewline
   Write-Host (" {0}: {1}" -f $f.Kind, $f.Target) -ForegroundColor $c
-  if (($f.Severity -eq 'WARN' -or ($f.Kind -eq 'Info' -and $f.Extra.Tidy)) -and ($h = Get-WarnHelp $f)) {
+  $h = if ($f.Severity -eq 'HIGH') { Get-HighHelp $f } elseif ($f.Severity -eq 'WARN') { Get-WarnHelp $f }
+  if ($h) {
     Write-Host ("        Maksud: {0}" -f $h[1]) -ForegroundColor White
     Write-Host ("        Buat:   {0}" -f $h[2]) -ForegroundColor Cyan
   }

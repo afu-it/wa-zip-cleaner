@@ -315,6 +315,9 @@ Check (Has $r 'RegKey' 'HIGH' 'WazUvTest$' 'UltraViewer') 'UltraViewer Apps entr
 Check (-not ($r.All | Where-Object { $_.Target -eq 'Remote-control program: UltraViewer' })) 'UltraViewer not also listed as a plain warning'
 $scanLog = Get-ChildItem $q -Filter 'scan-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1
 Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Program kawalan jauh (contoh AnyDesk' -Quiet)) 'warning explained in plain Malay'
+Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Program kawalan jauh UltraViewer' -Quiet)) 'BAHAYA item explained in plain Malay too (v149)'
+Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Maksud: Driver yang penggodam guna untuk matikan antivirus' -Quiet)) 'BAHAYA driver explained in plain Malay (v149)'
+Check ($scanLog -and (Select-String -LiteralPath $scanLog.FullName -SimpleMatch 'Buat:   Taip Y bila ditanya: tool buang dia' -Quiet)) 'BAHAYA item says what to do (v149)'
 Check (Has $r 'Info' 'WARN' 'Blocklist is OFF') 'driver blocklist switched off is WARN'
 Check (Has $r 'Info' 'WARN' 'Windows Update is disabled') 'Windows Update switched off is WARN'
 Check (Has $r 'RegValue' 'HIGH' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is HIGH with no owner given (no office question since v132)'
