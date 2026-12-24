@@ -2078,12 +2078,25 @@ New-Item -Path "$ifeo\SecurityHealthSystray.exe" -Force | Out-Null
 New-ItemProperty -Path "$ifeo\SecurityHealthSystray.exe" -Name Debugger -Value 'systray.exe' -Force | Out-Null
 New-Item -Path "$ifeo\wazifeotest.exe" -Force | Out-Null
 New-ItemProperty -Path "$ifeo\wazifeotest.exe" -Name Debugger -Value 'C:\Tools\procexp64.exe' -Force | Out-Null
+# v150 cleanmgr take-over (AFU 24/12): IFEO debugger, user windir, SilentProcessExit monitor. Paths that do not exist,
+# so if SilentCleanup fires during the test nothing starts.
+$cmHad = Test-Path -LiteralPath "$ifeo\cleanmgr.exe"
+New-Item -Path "$ifeo\cleanmgr.exe" -Force | Out-Null
+New-ItemProperty -Path "$ifeo\cleanmgr.exe" -Name Debugger -Value 'C:\wazcm\cmd.exe' -Force | Out-Null
+New-ItemProperty -Path 'HKCU:\Environment' -Name windir -Value 'C:\wazcm\win' -Force | Out-Null
+$spe = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit\cleanmgr.exe'
+New-Item -Path $spe -Force | Out-Null
+New-ItemProperty -Path $spe -Name MonitorProcess -Value 'C:\wazcm\mon.exe' -Force | Out-Null
 $qAv = 'C:\WAZipQuarantineAv'
 $rAv = Scan "$env:TEMP\xav1.json" -Fix -Owner Personal -Root $qAv -Out "$env:TEMP\xav1.out"
 $rtLeft = (Get-ItemProperty -LiteralPath $rtKey -ErrorAction SilentlyContinue).DisableRealtimeMonitoring
 $defOnPlan = if (Test-Path $defOn) { Get-Content -Raw $defOn } else { '' }
 Remove-Item Env:\WAZIP_TEST_DEFON; Remove-Item -LiteralPath $defOn -Force -ErrorAction SilentlyContinue
 $ifeoLeft = (Get-ItemProperty -LiteralPath "$ifeo\SecurityHealthSystray.exe" -ErrorAction SilentlyContinue).Debugger
+$cmLeft = @((Get-ItemProperty -LiteralPath "$ifeo\cleanmgr.exe" -ErrorAction SilentlyContinue).Debugger, (Get-ItemProperty -LiteralPath 'HKCU:\Environment' -ErrorAction SilentlyContinue).windir, (Get-ItemProperty -LiteralPath $spe -ErrorAction SilentlyContinue).MonitorProcess) | Where-Object { $_ }
+Remove-ItemProperty -LiteralPath 'HKCU:\Environment' -Name windir -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $spe -Recurse -Force -ErrorAction SilentlyContinue
+if ($cmHad) { Remove-ItemProperty -LiteralPath "$ifeo\cleanmgr.exe" -Name Debugger -ErrorAction SilentlyContinue } else { Remove-Item -LiteralPath "$ifeo\cleanmgr.exe" -Recurse -Force -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath "$ifeo\SecurityHealthSystray.exe", "$ifeo\wazifeotest.exe" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:\WAZIP_TEST_AVSTATE
 if (-not $rtHad) { Remove-Item -LiteralPath $rtKey -Force -ErrorAction SilentlyContinue }
@@ -2098,6 +2111,11 @@ Check (Has $rAv 'RegValue' 'HIGH' 'Real-Time Protection\|DisableRealtimeMonitori
 Check ($null -eq $rtLeft) 'Fix removes the policy that switches Defender off'
 Check ((Get-Content -Raw "$env:TEMP\xav1.out") -match 'Maksud: Tiada antivirus yang hidup') 'antivirus-off warning explained in plain Malay'
 Check (Has $rAv 'RegValue' 'HIGH' 'SecurityHealthSystray\.exe\|Debugger$' 'security program') 'debugger hijack on a security program is HIGH'
+Check (Has $rAv 'RegValue' 'HIGH' 'cleanmgr\.exe\|Debugger$' 'SilentCleanup') 'debugger on cleanmgr.exe is HIGH (v150)'
+Check (Has $rAv 'RegValue' 'HIGH' 'Environment\|windir$' 'SilentCleanup') 'windir in the user environment is HIGH (v150)'
+Check (Has $rAv 'RegValue' 'HIGH' 'SilentProcessExit\\cleanmgr\.exe\|MonitorProcess$' 'SilentCleanup') 'exit monitor on cleanmgr.exe is HIGH (v150)'
+Check (@($cmLeft).Count -eq 0) "Fix removes all three cleanmgr take-overs (left: $($cmLeft -join '; '))"
+Check ((Get-Content -Raw "$env:TEMP\xav1.out") -match 'Maksud: Tetapan ni buat tetingkap hitam') 'cleanmgr take-over explained in plain Malay (v150)'
 Check ($null -eq $ifeoLeft) 'Fix removes the debugger hijack'
 Check (@($rAv.All | Where-Object { $_.Target -match 'SecurityHealthSystray\.exe\|Debugger$' }).Count -eq 1) 'debugger hijack listed once, not again under WOW6432Node'
 Check ((Get-Content -Raw "$env:TEMP\xav1.out") -notmatch 'GAGAL RegValue') 'debugger hijack removal reports no failure'
