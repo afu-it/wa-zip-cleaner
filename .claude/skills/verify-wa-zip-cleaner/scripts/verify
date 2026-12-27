@@ -11,7 +11,7 @@ CHROME = TOOLS / 'chrome/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 USER = 'klinik'
 SHIPPED = ['MULA-SINI.bat', '1-SCAN-IMBAS.bat', '2-CLEAN-BERSIH.bat', '3-RESTORE-PULIH.bat', 'run.ps1', 'wa-zip-cleaner.ps1', 'data', 'tests']
 APP = f'C:\\Users\\{USER}\\Desktop\\wa-zip-cleaner'
-DECLINE = [('Press any key', ''), ('Enter je untuk tak hantar', '')]  # answered by themselves: pauses, and offers to send a report or samples
+DECLINE = [('Press any key', ''), ('Enter je untuk tak hantar', ''), ('Taip  Y  dan tekan Enter untuk BERSIHKAN', '')]  # answered by themselves: pauses, and every offer
 ANSI = re.compile(r'\x1b\[([0-9;]*)m|\x1b\[[0-9;]*[A-Za-z]')
 
 
@@ -227,25 +227,25 @@ def changed(before, after): return sorted(f for f in before if after.get(f) != b
 def few(names): return '; '.join(names[:5]) + (f' and {len(names) - 5} more' if len(names) > 5 else '')
 
 
-def prove_clean(proof, tool):
+def prove_clean(proof, tool, answers):
     pc = launch('clean', tool=tool)
     before = pc.files()
     good = [l.split('  ', 1)[1] for l in (pc.dir / 'plant-clean.ps1.planted').read_text().splitlines()]
-    screen = drive(pc, 'MULA-SINI.bat', [], proof.dir, 'clean-scan')
+    screen = drive(pc, 'MULA-SINI.bat', answers, proof.dir, 'clean-scan')
     proof.check('PC BERSIH' in screen and 'BERSIH! Tiada malware dijumpai' in screen, 'clean PC: the scan ends in PC BERSIH')
-    drive(pc, '2-CLEAN-BERSIH.bat', [], proof.dir, 'clean-fix')
+    drive(pc, '2-CLEAN-BERSIH.bat', answers, proof.dir, 'clean-fix')
     hurt = changed(before, pc.files())
     proof.check(not hurt, f'clean PC: nothing of {len(before)} files changed, the {len(good)} look-alikes included {few(hurt)}')
     pc.off()
 
 
-def prove_infected(proof, tool):
+def prove_infected(proof, tool, answers):
     pc = launch('infected', infected=True, tool=tool)
     planted = dict(reversed(l.split('  ', 1)) for l in (pc.dir / 'simulate-infection.ps1.planted').read_text().splitlines())
     before = pc.files()
     good = {f: h for f, h in before.items() if f not in planted}
     bad = {f: h for f, h in planted.items() if f in before and not NOT_BAD.search(f)}
-    screen = drive(pc, 'MULA-SINI.bat', [('Taip  Y  dan tekan Enter', 'Y')], proof.dir, 'infected-scan-and-Y')
+    screen = drive(pc, 'MULA-SINI.bat', [('Taip  Y  dan tekan Enter', 'Y'), *answers], proof.dir, 'infected-scan-and-Y')
     proof.check('BAHAYA DIJUMPAI' in screen, 'infected PC: the scan ends in BAHAYA DIJUMPAI and asks for Y')
     proof.check('KUARANTIN SIAP' in screen, 'infected PC: Y runs the clean-up to KUARANTIN SIAP')
     after = pc.files()
@@ -256,7 +256,7 @@ def prove_infected(proof, tool):
     proof.check(not lost, f'infected PC: every removed file is kept in quarantine, byte for byte {few([f for f, h in bad.items() if h in lost])}')
     hurt = changed(good, after)
     proof.check(not hurt, f'infected PC: none of the {len(good)} good files changed {few(hurt)}')
-    screen = drive(pc, 'MULA-SINI.bat', [], proof.dir, 'infected-second-scan')
+    screen = drive(pc, 'MULA-SINI.bat', answers, proof.dir, 'infected-second-scan')
     proof.check('BAHAYA DIJUMPAI' not in screen and 'KEPUTUSAN' in screen, 'infected PC: the second scan finds no BAHAYA')
     manifest = sorted((pc.c / 'WAZipQuarantine').rglob('manifest.json'))[0]
     windows = 'C:\\' + str(manifest.relative_to(pc.c)).replace('/', '\\')
@@ -285,14 +285,16 @@ def cleanup(name=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__); sub = ap.add_subparsers(dest='do', required=True)
+    answer = dict(action='append', default=[], type=lambda x: tuple(x.rsplit('=', 1)), metavar='QUESTION=TEXT', help='type TEXT when QUESTION appears')
     sub.add_parser('setup', help='download the pinned tools and build the PC template')
     a = sub.add_parser('doctor', help='is the lab, or one PC in it, fit to drive?'); a.add_argument('pc', nargs='?')
     a = sub.add_parser('launch', help='make a new PC'); a.add_argument('pc'); a.add_argument('--infected', action='store_true')
     a = sub.add_parser('drive', help='double-click a .bat file and answer its questions'); a.add_argument('pc'); a.add_argument('bat')
-    a.add_argument('--answer', action='append', default=[], metavar='QUESTION=TEXT', help='type TEXT when QUESTION appears')
+    a.add_argument('--answer', **answer)
     a = sub.add_parser('powershell', help='run a command inside a PC'); a.add_argument('pc'); a.add_argument('command')
     a = sub.add_parser('prove', help='the whole journey on fresh PCs, with evidence'); a.add_argument('which', nargs='?', choices=['clean', 'infected', 'all'], default='all')
     a.add_argument('--tool', help='another version of wa-zip-cleaner.ps1, to show that a proof fails on an old mistake')
+    a.add_argument('--answer', **answer)
     a = sub.add_parser('suite', help='one of the Windows suites in tests/, unchanged, inside a fresh PC'); a.add_argument('name', choices=['run-e2e', *(f'run-extra-{n}' for n in range(1, 5))])
     sub.add_parser('map', help='does the feature map name every screen?')
     a = sub.add_parser('cleanup', help='switch off and delete PCs; evidence stays'); a.add_argument('pc', nargs='?')
@@ -301,13 +303,13 @@ def main():
     elif o.do == 'doctor': sys.exit(not doctor(PC(o.pc) if o.pc else None))
     elif o.do == 'launch': say(launch(o.pc, o.infected).dir)
     elif o.do == 'drive':
-        proof = Proof(); say(drive(PC(o.pc), o.bat, [tuple(x.rsplit('=', 1)) for x in o.answer], proof.dir, Path(o.bat).stem)); say(f'evidence: {proof.dir}')
+        proof = Proof(); say(drive(PC(o.pc), o.bat, o.answer, proof.dir, Path(o.bat).stem)); say(f'evidence: {proof.dir}')
     elif o.do == 'powershell': code, out = PC(o.pc).powershell('-Command', o.command); say(out); sys.exit(code)
     elif o.do == 'prove':
         proof = Proof()
         try:
-            if o.which != 'infected': cleanup('clean'); prove_clean(proof, o.tool)
-            if o.which != 'clean': cleanup('infected'); prove_infected(proof, o.tool)
+            if o.which != 'infected': cleanup('clean'); prove_clean(proof, o.tool, o.answer)
+            if o.which != 'clean': cleanup('infected'); prove_infected(proof, o.tool, o.answer)
         finally:
             for n in ('clean', 'infected'): PC(n).off()
         say(f'evidence: {proof.dir}'); sys.exit(bool(proof.bad))

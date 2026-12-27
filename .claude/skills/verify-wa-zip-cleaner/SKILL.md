@@ -20,7 +20,7 @@ Paths below are from the repo root. `verify` stands for `.claude/skills/verify-w
 
 ## Drive
 
-- `verify prove` is the whole journey on fresh PCs (4 minutes). `verify prove clean` and `verify prove infected` run half of it. `--tool <file>` uses another version of the cleaner.
+- `verify prove` is the whole journey on fresh PCs (4 minutes). `verify prove clean` and `verify prove infected` run half of it. `--tool <file>` uses another version of the cleaner; one from before December 2026 also asks a question, so add `--answer "Type 1 = office, 2=2"`.
 - `verify drive <pc> <file.bat> --answer "QUESTION=TEXT"` runs one starter file and types TEXT when QUESTION appears.
 - `verify powershell <pc> "<command>"` runs a command inside, to break something first or to look afterwards.
 - `verify suite run-e2e`, or `run-extra-1` to `run-extra-4`, runs a suite from `tests/` inside a fresh PC.

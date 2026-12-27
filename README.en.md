@@ -270,7 +270,7 @@ If the tool warns about a remote-control program you never installed, and the no
 4. Right-click the name and choose **Uninstall manually**. It removes the files, services and registry entries without asking for a PIN.
 5. Restart the PC, then run this tool again.
 
-For ManageEngine it is easier: run this tool and answer **2** (personal PC). The tool force-removes it. You can also email ManageEngine support and tell them their account is being used by an attacker to control your PC, so they can shut that account down.
+For ManageEngine it is easier: run this tool and type **Y**. The tool force-removes it. You can also email ManageEngine support and tell them their account is being used by an attacker to control your PC, so they can shut that account down.
 
 Some people suggest GMER to remove ManageEngine. We do not recommend it, because GMER has not been updated in a long time and does not suit Windows 11. Use this tool or Bulk Crap Uninstaller.
 

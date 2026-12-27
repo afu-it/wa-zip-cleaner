@@ -268,7 +268,7 @@ Kalau tool ni bagi amaran pasal program kawalan jauh yang anda tak pernah pasang
 4. Klik kanan nama tu, pilih **Uninstall manually**. Program ni buang fail, servis dan registry tanpa minta PIN.
 5. Restart PC, pastu jalankan tool ni sekali lagi.
 
-Untuk ManageEngine, lagi senang: jalankan tool ni dan jawab **2** (PC sendiri). Tool akan paksa buang dia. Lepas tu, boleh juga email support ManageEngine dan bagitau akaun mereka digunakan oleh hacker untuk kawal PC anda, supaya mereka boleh tutup akaun hacker tu.
+Untuk ManageEngine, lagi senang: jalankan tool ni dan taip **Y**. Tool akan paksa buang dia. Lepas tu, boleh juga email support ManageEngine dan bagitau akaun mereka digunakan oleh hacker untuk kawal PC anda, supaya mereka boleh tutup akaun hacker tu.
 
 Ada orang cadang GMER untuk buang ManageEngine. Kami tak cadangkan, sebab GMER dah lama tak dikemas kini dan tak sesuai untuk Windows 11. Guna tool ni atau Bulk Crap Uninstaller.
 

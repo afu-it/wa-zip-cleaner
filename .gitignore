@@ -4,6 +4,7 @@
 samples/
 .DS_Store
 .wrangler/
+.cloudflare/
 .codegraph/
 .lab/
 .tools/

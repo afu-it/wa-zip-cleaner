@@ -10,8 +10,9 @@ function Report([string]$name, [string[]]$problems) {
   else { Write-Host ("ok   {0} ({1:n1}s)" -f $name, $clock.Elapsed.TotalSeconds) -ForegroundColor Green }
 }
 
-# Everything that runs on a victim's Windows PowerShell 5.1.
-$on51 = @($Tool, 'run.ps1') + @(Get-ChildItem tests -Filter *.ps1 | Where-Object Name -notin 'check.ps1', 'lint.ps1', 'unit.ps1' | ForEach-Object { "tests/$($_.Name)" })
+# Everything else in tests runs on a victim's Windows PowerShell 5.1.
+$here = 'check.ps1', 'lint.ps1', 'data-check.ps1', 'unit.ps1'
+$on51 = @($Tool, 'run.ps1') + @(Get-ChildItem tests -Filter *.ps1 | Where-Object Name -notin $here | ForEach-Object { "tests/$($_.Name)" })
 
 $analyzer = Start-ThreadJob -ArgumentList $root, $on51 {
   param($root, $files)
@@ -41,7 +42,7 @@ $analyzer = Start-ThreadJob -ArgumentList $root, $on51 {
 }
 
 $skill = '.claude/skills/verify-wa-zip-cleaner/scripts'
-$syntax = foreach ($f in $on51 + 'tests/check.ps1', 'tests/lint.ps1', 'tests/unit.ps1' + (Get-ChildItem $skill -Include *.ps1, *.psm1 -Recurse).FullName) {
+$syntax = foreach ($f in $on51 + ($here | ForEach-Object { "tests/$_" }) + (Get-ChildItem $skill -Include *.ps1, *.psm1 -Recurse).FullName) {
   $errs = $null
   $null = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
   $errs | ForEach-Object { "$($f):$($_.Extent.StartLineNumber) $($_.Message)" }
@@ -56,6 +57,7 @@ Report 'syntax' $syntax
 if ($syntax) { exit 1 }
 
 Report 'lint' (& "$PSScriptRoot/lint.ps1" -Tool $Tool)
+Report 'published data' (& "$PSScriptRoot/data-check.ps1")
 Report 'feature map' (& "$skill/map-check.ps1" -Tool $Tool)
 Report 'unit tests' (& "$PSScriptRoot/unit.ps1" -Tool $Tool)
 Report 'Windows PowerShell 5.1 compatibility' ($analyzer | Receive-Job -Wait -AutoRemoveJob)

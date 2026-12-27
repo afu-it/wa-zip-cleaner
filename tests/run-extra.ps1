@@ -53,6 +53,11 @@ function Start-Encoded($script) {
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
   Start-Process powershell -ArgumentList '-NoProfile', '-EncodedCommand', $enc -WindowStyle Hidden -PassThru
 }
+$runU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Set-RunValue([string]$name, [string]$value) {
+  if (-not (Test-Path $runU)) { New-Item -Path $runU -Force | Out-Null }
+  Set-ItemProperty -Path $runU -Name $name -Value $value
+}
 function InPart($n) { $Part -eq 0 -or $Part -eq $n }
 if ($Part) { Write-Host "Running part $Part of 4" -ForegroundColor Cyan }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -707,18 +712,16 @@ Write-Host '=== Random hex folder in AppData\Local (CrashHunter_PC3.dll report) 
 $hexDir = Join-Path $env:LOCALAPPDATA '0115DF0258E52000'
 New-Item -ItemType Directory -Force -Path $hexDir | Out-Null
 Set-Content "$hexDir\CrashHunter_PC3.dll" 'dummy'; Set-Content "$hexDir\Launcher.exe" 'dummy'
-$runH = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runH)) { New-Item -Path $runH -Force | Out-Null }
-Set-ItemProperty -Path $runH -Name WazHexTest -Value "`"$hexDir\Launcher.exe`""
+Set-RunValue 'WazHexTest' "`"$hexDir\Launcher.exe`""
 $r21 = Scan "$env:TEMP\x21.json"
 Check (Has $r21 'File' 'HIGH' '0115DF0258E52000\\CrashHunter_PC3\.dll$') 'DLL in random hex AppData\Local folder is HIGH'
 Check (Has $r21 'File' 'HIGH' '0115DF0258E52000\\Launcher\.exe$') 'program in random hex AppData\Local folder is HIGH'
 Check (Has $r21 'RegValue' 'HIGH' '\|WazHexTest$') 'Run value pointing at the hex folder is HIGH'
 $r22 = Scan "$env:TEMP\x22.json" -Fix
 Check (-not (Test-Path "$hexDir\CrashHunter_PC3.dll") -and -not (Test-Path "$hexDir\Launcher.exe")) 'hex folder files quarantined'
-Check (-not (Get-ItemProperty -Path $runH -Name WazHexTest -ErrorAction SilentlyContinue)) 'hex folder Run value removed'
+Check (-not (Get-ItemProperty -Path $runU -Name WazHexTest -ErrorAction SilentlyContinue)) 'hex folder Run value removed'
 Remove-Item -LiteralPath $hexDir -Recurse -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path $runH -Name WazHexTest -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name WazHexTest -ErrorAction SilentlyContinue
 
 Write-Host '=== Program in C:\Windows\Resources (WAZ-UU3YY -> NTANF) ===' -ForegroundColor Cyan
 $resDir = Join-Path $env:SystemRoot 'Resources\Themes\WazResTest'
@@ -959,7 +962,7 @@ $krDir = Join-Path $env:APPDATA 'Microsoft\Krita'
 New-Item -ItemType Directory -Force -Path $krDir | Out-Null
 # notepad.exe exits at once on Windows 11 (it hands off to the Store app); ping stays running.
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$krDir\krita.exe"
-Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -Value "`"$krDir\krita.exe`""
+Set-RunValue 'WazKritaTest' "`"$krDir\krita.exe`""
 $krP = Start-Process "$krDir\krita.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rK3 = Scan "$env:TEMP\xk3.json"
 # The general UAC-loop rule (v141) may flag the folder first, through its Run value: either reason is right.
@@ -967,17 +970,16 @@ Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita|asks for admin') '
 Check (Has $rK3 'RegValue' 'HIGH' 'WazKritaTest$') 'auto-start pointing at the fake Krita is HIGH'
 Check (Has $rK3 'Process' 'HIGH' 'krita\.exe') 'running fake krita.exe is HIGH'
 $rK4 = Scan "$env:TEMP\xk4.json" -Fix
-Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue)) 'fake Krita folder and its auto-start removed by -Fix'
+Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path $runU -Name 'WazKritaTest' -ErrorAction SilentlyContinue)) 'fake Krita folder and its auto-start removed by -Fix'
 Stop-Process -Id $krP.Id -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WazKritaTest' -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $krDir -Recurse -Force -ErrorAction SilentlyContinue
 # Any program folder in Roaming\Microsoft started at logon (UAC loop, general rule from WAZ-7F4EV).
 $upDir = Join-Path $env:APPDATA 'Microsoft\WazPainter'
 New-Item -ItemType Directory -Force -Path $upDir | Out-Null
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$upDir\painter.exe"
-$runU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-Set-ItemProperty -Path $runU -Name 'WazPainterUpdater' -Value "`"$upDir\painter.exe`" --update"
-Set-ItemProperty -Path $runU -Name 'WazTeamsTest' -Value "`"$env:APPDATA\Microsoft\Teams\wazfake.exe`""
+Set-RunValue 'WazPainterUpdater' "`"$upDir\painter.exe`" --update"
+Set-RunValue 'WazTeamsTest' "`"$env:APPDATA\Microsoft\Teams\wazfake.exe`""
 Register-ScheduledTask -TaskName 'WazPainterTask' -Action (New-ScheduledTaskAction -Execute "$upDir\painter.exe") -Force | Out-Null
 $upP = Start-Process "$upDir\painter.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rU1 = Scan "$env:TEMP\xu1.json"
@@ -996,15 +998,15 @@ Remove-Item -LiteralPath $upDir -Recurse -Force -ErrorAction SilentlyContinue
 # "Qt5Core.dll was not found" after every restart). 69ZDX wrote the value with a double backslash.
 $pubExe = 'C:\Users\Public\wazsvchostsr.exe'
 Copy-Item "$env:SystemRoot\System32\PING.EXE" $pubExe
-Set-ItemProperty -Path $runU -Name 'WazRunApp' -Value 'C:\\Users\Public\wazsvchostsr.exe'
+Set-RunValue 'WazRunApp' 'C:\\Users\Public\wazsvchostsr.exe'
 Register-ScheduledTask -TaskName 'WazPubGuard' -Action (New-ScheduledTaskAction -Execute $pubExe) -Force | Out-Null
 $pubP = Start-Process $pubExe -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 # A program next to a file Defender caught (Qt5Core.dll), and one in another folder Defender never touched.
 $qtDir = Join-Path $env:ProgramData 'WazQtHost'; $okDir = Join-Path $env:ProgramData 'WazQtClean'
 New-Item -ItemType Directory -Force -Path $qtDir, $okDir | Out-Null
 Set-Content "$qtDir\start.bat" '@echo off'; Set-Content "$okDir\start.bat" '@echo off'
-Set-ItemProperty -Path $runU -Name 'WazQtHost' -Value "`"$qtDir\start.bat`""
-Set-ItemProperty -Path $runU -Name 'WazQtClean' -Value "`"$okDir\start.bat`""
+Set-RunValue 'WazQtHost' "`"$qtDir\start.bat`""
+Set-RunValue 'WazQtClean' "`"$okDir\start.bat`""
 $oldDefDet2 = $env:WAZIP_TEST_DEFDET
 $env:WAZIP_TEST_DEFDET = "Trojan:Win32/Wacatac.B!ml|file:_$qtDir\Qt5Core.dll"
 $rL1 = Scan "$env:TEMP\xl1.json"
@@ -1097,10 +1099,8 @@ foreach ($n in 'ExplorerBroker.exe', 'tedutil.dll', 'settings.dat') { [IO.File]:
 $ds = Join-Path $env:APPDATA 'Microsoft\DeviceSync'
 New-Item -ItemType Directory -Force -Path $ds | Out-Null
 $ovd = Join-Path $ds 'ovd_0123456789ab.exe'; [IO.File]::WriteAllText($ovd, 'dummy')
-$runH = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runH)) { New-Item -Path $runH -Force | Out-Null }
-Set-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12' -Value "`"$tc\ExplorerBroker.exe`""
-Set-ItemProperty -Path $runH -Name 'OverlordAgent-1a2b3c4d' -Value "`"$ovd`""
+Set-RunValue 'WindowsUpdate_Ab12' "`"$tc\ExplorerBroker.exe`""
+Set-RunValue 'OverlordAgent-1a2b3c4d' "`"$ovd`""
 Register-ScheduledTask -TaskName 'ovd_1a2b3c4d' -Action (New-ScheduledTaskAction -Execute 'C:\Windows\System32\notepad.exe') -Force | Out-Null
 $wmiOk = $false
 try {
@@ -1148,7 +1148,7 @@ Check (-not ($r25.All | Where-Object { $_.Kind -eq 'Process' -and $_.Target -mat
 $r26 = Scan "$env:TEMP\x26.json" -Fix
 Check (-not (Test-Path -LiteralPath "$tc\ExplorerBroker.exe") -and -not (Test-Path -LiteralPath "$tc\settings.dat")) 'TankRAT thumbcache_ files quarantined'
 Check (-not (Test-Path -LiteralPath $ovd)) 'Overlord agent quarantined'
-Check (-not (Get-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12' -ErrorAction SilentlyContinue) -and -not (Get-ItemProperty -Path $runH -Name 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue)) 'TankRAT and Overlord Run values removed'
+Check (-not (Get-ItemProperty -Path $runU -Name 'WindowsUpdate_Ab12' -ErrorAction SilentlyContinue) -and -not (Get-ItemProperty -Path $runU -Name 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue)) 'TankRAT and Overlord Run values removed'
 Check (-not (Get-ScheduledTask -TaskName 'ovd_1a2b3c4d' -ErrorAction SilentlyContinue)) 'Overlord task removed'
 if ($wmiOk) {
   Check (-not (Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer -Filter "Name='ovd_c1a2b3c4d'" -ErrorAction SilentlyContinue)) 'Overlord WMI consumer removed'
@@ -1160,7 +1160,7 @@ Check (-not (Test-Path -LiteralPath (Join-Path $dl 'SENARAI DOKUMEN5.zip'))) 'Ta
 # Clean up
 Remove-Item -LiteralPath $tc, $ds, $cpDir -Recurse -Force -ErrorAction SilentlyContinue
 foreach ($n in $tkNames) { Remove-Item -LiteralPath (Join-Path $dl $n) -Force -ErrorAction SilentlyContinue }
-Remove-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12', 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WindowsUpdate_Ab12', 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'ovd_1a2b3c4d' -Confirm:$false -ErrorAction SilentlyContinue
 Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue | Where-Object { $_.Consumer.Name -eq 'ovd_c1a2b3c4d' } | Remove-CimInstance -ErrorAction SilentlyContinue
 Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer -Filter "Name='ovd_c1a2b3c4d'" -ErrorAction SilentlyContinue | Remove-CimInstance -ErrorAction SilentlyContinue
@@ -1199,17 +1199,15 @@ Write-Host '=== Fake Windows\System folder (keylogger report) ===' -ForegroundCo
 $ksDir = Join-Path $env:APPDATA 'Microsoft\Windows\System'
 New-Item -ItemType Directory -Force -Path $ksDir | Out-Null
 Set-Content "$ksDir\client.exe" 'dummy'; Set-Content "$ksDir\keylogger.exe" 'dummy'
-$runK = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runK)) { New-Item -Path $runK -Force | Out-Null }
-Set-ItemProperty -Path $runK -Name WindowsUpdate -Value "`"$ksDir\client.exe`""
+Set-RunValue 'WindowsUpdate' "`"$ksDir\client.exe`""
 $r13 = Scan "$env:TEMP\x13.json"
 Check (Has $r13 'File' 'HIGH' 'Microsoft\\Windows\\System\\client\.exe$') 'client.exe in fake Windows\System folder is HIGH'
 Check (Has $r13 'File' 'HIGH' 'Microsoft\\Windows\\System\\keylogger\.exe$') 'keylogger.exe in fake Windows\System folder is HIGH'
 Check (Has $r13 'RegValue' 'HIGH' '\|WindowsUpdate$') 'Run value WindowsUpdate pointing there is HIGH'
 $r14 = Scan "$env:TEMP\x14.json" -Fix
 Check (-not (Test-Path "$ksDir\client.exe") -and -not (Test-Path "$ksDir\keylogger.exe")) 'fake Windows\System files quarantined'
-Check ($null -eq (Get-ItemProperty -Path $runK -Name WindowsUpdate -ErrorAction SilentlyContinue)) 'Run value WindowsUpdate removed'
-Remove-ItemProperty -Path $runK -Name WindowsUpdate -ErrorAction SilentlyContinue
+Check ($null -eq (Get-ItemProperty -Path $runU -Name WindowsUpdate -ErrorAction SilentlyContinue)) 'Run value WindowsUpdate removed'
+Remove-ItemProperty -Path $runU -Name WindowsUpdate -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $ksDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
@@ -1563,7 +1561,7 @@ $drv1 = "$env:SystemRoot\System32\drivers\wazq1jlk5t"; Set-Content $drv1 'dummy'
 $drv2 = "$env:SystemRoot\System32\drivers\wazq2hist"; Set-Content $drv2 'dummy'
 & sc.exe create Wazq2hist type= kernel start= demand binPath= 'System32\drivers\wazq2hist' | Out-Null
 & sc.exe delete Wazq2hist | Out-Null
-$zDoc = "$dl\SPK SOLEH 2024.zip"; New-TestZip $zDoc 'SPK.pdf', 'foto/ktp.jpg'
+$zDoc = "$dl\SURAT CONTOH 2024.zip"; New-TestZip $zDoc 'surat.pdf', 'foto/ktp.jpg'
 $zVhd = "$dl\Gambar majlis.zip"; New-TestZip $zVhd 'Gambar majlis.vhd'
 $zRar = "$dl\Arsip kerja.rar"; Set-Content $zRar 'dummy'
 $zEmpty = "$dl\Kosong.zip"; New-TestZip $zEmpty @()
@@ -1585,7 +1583,7 @@ Check (Has $r41 'Task' 'HIGH' '\\WazPrivacyPolicyTest$' 'being removed') 'task t
 Check (Has $r41 'Service' 'HIGH' '^Wazq1jlk5t$' 'hiding place') 'live driver with no file extension is HIGH'
 Check (Has $r41 'File' 'HIGH' 'wazq2hist$' 'installed as a service') 'driver file of a deleted no-extension service (service-install history) is HIGH'
 Check (Has $r41 'File' 'HIGH' 'Gambar majlis\.zip$' 'inside') 'WhatsApp zip with a disk image inside is HIGH'
-Check (Has $r41 'File' 'OLD' 'SPK SOLEH 2024\.zip$' 'Only documents') 'WhatsApp zip with only documents is a note, not a warning (WAZ-8DEY6)'
+Check (Has $r41 'File' 'OLD' 'SURAT CONTOH 2024\.zip$' 'Only documents') 'WhatsApp zip with only documents is a note, not a warning (WAZ-8DEY6)'
 Check (Has $r41 'File' 'WARN' 'Kosong\.zip$' 'no files inside') 'empty WhatsApp zip is called empty, not documents-only'
 Check (Has $r41 'File' 'WARN' 'Arsip kerja\.rar$' 'cannot look inside') 'WhatsApp .rar the tool cannot open is a warning'
 $tl = if (Test-Path "$env:TEMP\waz-timeline.txt") { Get-Content -Raw "$env:TEMP\waz-timeline.txt" } else { '' }
@@ -1652,10 +1650,8 @@ Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination $gExe
 Set-Content $gDll 'dummy'
 foreach ($x in $gExe, $gDll) { (Get-Item -LiteralPath $x -Force).Attributes = 'Hidden, System' }
 $gP = [Diagnostics.Process]::Start($gExe, '-n 900 127.0.0.1')
-$runG = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runG)) { New-Item -Path $runG -Force | Out-Null }
 # Unquoted rundll32 line: the Hidden+System DLL comes after the Windows program.
-Set-ItemProperty -Path $runG -Name WazTokenBrokerTest -Value "$env:SystemRoot\System32\rundll32.exe $gDll,Start"
+Set-RunValue 'WazTokenBrokerTest' "$env:SystemRoot\System32\rundll32.exe $gDll,Start"
 $hsDir = "$env:TEMP\hs5b46aa00"; New-Item -ItemType Directory -Force -Path $hsDir | Out-Null
 Set-Content "$hsDir\eneio64.dat" 'dummy'; Set-Content "$hsDir\other.bin" 'dummy'
 Start-Sleep 2
@@ -1668,10 +1664,10 @@ Check (Has $r45 'File' 'HIGH' '\\Temp\\hs5b46aa00$' 'Random-named folder') 'Temp
 $r46 = Scan "$env:TEMP\x46.json" -Fix
 Check (-not (Get-Process -Id $gP.Id -ErrorAction SilentlyContinue)) 'loader process stopped'
 Check (-not (Test-Path -LiteralPath $gDir)) '{GUID} loader folder quarantined (RuntimeBroker.exe and QtsVFS.dll gone)'
-Check (-not (Get-ItemProperty -Path $runG -Name WazTokenBrokerTest -ErrorAction SilentlyContinue)) 'rundll32 Run value removed'
+Check (-not (Get-ItemProperty -Path $runU -Name WazTokenBrokerTest -ErrorAction SilentlyContinue)) 'rundll32 Run value removed'
 Check (-not (Test-Path -LiteralPath $hsDir)) 'Temp\hs<hex> drop folder quarantined whole'
 Stop-Process -Id $gP.Id -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path $runG -Name WazTokenBrokerTest -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name WazTokenBrokerTest -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $gDir, $hsDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== Hidden+System DLLs in a Downloads folder: WARN on a clean PC, HIGH with other malware (7M72Y, Nov 2026) ===' -ForegroundColor Cyan
@@ -2153,10 +2149,10 @@ $piiIn = "$env:TEMP\waz-pii.txt"
   "C:\Users\$env:USERNAME\AppData\Local\Google\Chrome\User Data\Default"
   'C:\Program Files\Dell\SupportAssist\x.exe'
   'Publisher: Dell, Inc.'
-  "C:\Users\$env:USERNAME\Downloads\SPK SOLEH 2024.zip"
-  "C:\Users\$env:USERNAME\Downloads\KPMG-ITMAX\ITMAX.rar"
+  "C:\Users\$env:USERNAME\Downloads\SURAT CONTOH 2024.zip"
+  "C:\Users\$env:USERNAME\Downloads\SYARIKAT-REKAAN\REKAAN.rar"
   "C:\Users\$env:USERNAME\Downloads\Rekonsiliasi Akun.zip"
-  'C:\WAZipQuarantine\20261106-1\file-3-SPK SOLEH 2024.zip.quarantine'
+  'C:\WAZipQuarantine\20261106-1\file-3-SURAT CONTOH 2024.zip.quarantine'
   "$env:COMPUTERNAME\User"
 ) -join "`r`n" | Set-Content -LiteralPath $piiIn -Encoding ASCII
 $env:WAZIP_TEST_PII = $piiIn
@@ -2165,7 +2161,7 @@ Remove-Item Env:\WAZIP_TEST_PII
 $po = if (Test-Path "$piiIn.out") { Get-Content -Raw "$piiIn.out" } else { '' }
 Write-Host $po
 Check ($po -match 'Chrome\\User Data' -and $po -match 'Program Files\\Dell\\SupportAssist' -and $po -match 'Dell, Inc\.') 'everyday words that are also account names are kept'
-Check ($po -match '<user>\\Downloads\\<file>\.zip' -and $po -match '<user>\\Downloads\\<folder>\\<file>\.rar' -and $po -notmatch 'SOLEH|ITMAX') 'Downloads file and folder names are hidden'
+Check ($po -match '<user>\\Downloads\\<file>\.zip' -and $po -match '<user>\\Downloads\\<folder>\\<file>\.rar' -and $po -notmatch 'CONTOH|REKAAN') 'Downloads file and folder names are hidden'
 Check ($po -match 'Rekonsiliasi Akun\.zip') 'lure file names are kept as evidence'
 Check ($po -match 'file-3-<file>\.zip\.quarantine') 'quarantine copies of hidden names are hidden too'
 Check ($po -match '<name>\\<name>' -and $po -notmatch [regex]::Escape($env:COMPUTERNAME) -and $po -notmatch '<<') 'account name after the PC name is hidden, with no doubled markers'

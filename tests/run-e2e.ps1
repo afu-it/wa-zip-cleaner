@@ -31,6 +31,7 @@ $pe = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile((
 Check (@($pe).Count -eq 0) "run.ps1 has no syntax errors ($(@($pe | ForEach-Object { $_.Message }) -join '; '))"
 
 Write-Host '=== 1. Clean machine ===' -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'plant-clean.ps1') | Out-Host
 $r = Scan "$env:TEMP\r1.json"
 Check ($r.High.Count -eq 0) "clean machine has no HIGH findings (got $($r.High.Count): $(($r.High | ForEach-Object Target) -join '; '))"
 
