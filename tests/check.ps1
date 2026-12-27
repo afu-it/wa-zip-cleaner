@@ -40,7 +40,8 @@ $analyzer = Start-ThreadJob -ArgumentList $root, $on51 {
   }
 }
 
-$syntax = foreach ($f in $on51 + 'tests/check.ps1', 'tests/lint.ps1', 'tests/unit.ps1') {
+$skill = '.claude/skills/verify-wa-zip-cleaner/scripts'
+$syntax = foreach ($f in $on51 + 'tests/check.ps1', 'tests/lint.ps1', 'tests/unit.ps1' + (Get-ChildItem $skill -Include *.ps1, *.psm1 -Recurse).FullName) {
   $errs = $null
   $null = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errs)
   $errs | ForEach-Object { "$($f):$($_.Extent.StartLineNumber) $($_.Message)" }
@@ -49,12 +50,13 @@ if (Get-Command node -ErrorAction SilentlyContinue) {
   $out = Get-Content -Raw tools/waz-launcher/worker.js | node --check --input-type=module - 2>&1
   if ($LASTEXITCODE) { $syntax += "tools/waz-launcher/worker.js: $out" }
 }
-$out = python3 -c "import ast,sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" @((Get-ChildItem tools -Filter *.py).FullName) 2>&1
+$out = python3 -c "import ast,sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]" @((Get-ChildItem tools -Filter *.py).FullName) "$skill/verify" 2>&1
 if ($LASTEXITCODE) { $syntax += "python: $out" }
 Report 'syntax' $syntax
 if ($syntax) { exit 1 }
 
 Report 'lint' (& "$PSScriptRoot/lint.ps1" -Tool $Tool)
+Report 'feature map' (& "$skill/map-check.ps1" -Tool $Tool)
 Report 'unit tests' (& "$PSScriptRoot/unit.ps1" -Tool $Tool)
 Report 'Windows PowerShell 5.1 compatibility' ($analyzer | Receive-Job -Wait -AutoRemoveJob)
 
