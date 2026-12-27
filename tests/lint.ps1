@@ -12,7 +12,6 @@ foreach ($f in Get-ChildItem $root, "$root/tests" -File | Where-Object Extension
   }
 }
 
-# Traps that have reached victims before.
 $ast = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path $Tool), [ref]$null, [ref]$null)
 $nodes = @{}
 foreach ($n in $ast.FindAll({ $true }, $true)) { $type = $n.GetType().Name; if (-not $nodes[$type]) { $nodes[$type] = [Collections.Generic.List[object]]::new() }; $nodes[$type].Add($n) }

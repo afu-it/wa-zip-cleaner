@@ -1,6 +1,5 @@
-// waz.afuit.dev: serve run.ps1 directly instead of redirecting to GitHub.
-// Old Windows 10 PowerShell starts on TLS 1.0, which raw.githubusercontent.com refuses,
-// so `irm waz.afuit.dev | iex` failed before run.ps1 could switch itself to TLS 1.2.
+// Serves run.ps1 directly instead of redirecting to GitHub: old Windows 10 PowerShell starts on TLS 1.0, which
+// raw.githubusercontent.com refuses.
 const SRC = 'https://raw.githubusercontent.com/afu-it/wa-zip-cleaner/main/run.ps1';
 
 export default {

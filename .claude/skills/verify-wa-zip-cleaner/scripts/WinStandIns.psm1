@@ -6,7 +6,7 @@ function Read-State($name) { $p = "$State\$name.json"; if (Test-Path -LiteralPat
 function Save-State($name, $value) { ConvertTo-Json -Depth 6 -InputObject @($value) | Set-Content -LiteralPath "$State\$name.json" }
 function Write-Call($text) { Add-Content -LiteralPath "$State\calls.log" -Value $text }
 
-# --- WMI: Wine's own provider over COM. Classes outside cimv2 (antivirus list, WMI subscriptions) come from state.
+# Wine's own WMI provider over COM. Classes outside cimv2 (antivirus list, WMI subscriptions) come from state.
 function Get-CimInstance {
   [CmdletBinding()] param([Parameter(Position = 0)][string]$ClassName, [string]$Namespace = 'root\cimv2', [string]$Filter)
   $ns = $Namespace -replace '/', '\'
@@ -22,14 +22,13 @@ function Get-CimInstance {
 }
 function Remove-CimInstance { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { Write-Call "Remove-CimInstance $($InputObject.Name)" } }
 
-# --- Services: Wine has no WinDefend; a healthy PC does. A file C:\WazLab\no-defender makes a PC where it was removed.
+# Wine has no WinDefend; a healthy PC does. A file C:\WazLab\no-defender makes a PC where it was removed.
 function Get-Service {
   [CmdletBinding()] param([Parameter(Position = 0)][string[]]$Name)
   if ($Name -contains 'WinDefend') { if (Test-Path "$State\no-defender") { return }; return [pscustomobject]@{ Name = 'WinDefend'; Status = 'Running'; DisplayName = 'Microsoft Defender Antivirus Service' } }
   Microsoft.PowerShell.Management\Get-Service @PSBoundParameters
 }
 
-# --- Scheduled tasks
 function New-ScheduledTaskAction { param($Execute, $Argument) [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
 function New-ScheduledTaskTrigger { param([switch]$AtLogOn, [switch]$Once, $At) [pscustomobject]@{ AtLogOn = [bool]$AtLogOn } }
 function Get-ScheduledTask {
@@ -55,7 +54,6 @@ function Export-ScheduledTask {
   "<Task><Actions>$($x -join '')</Actions></Task>"
 }
 
-# --- Windows Defender
 $MpKinds = 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension', 'ExclusionIpAddress'
 function Get-MpPreference {
   [CmdletBinding()] param()
@@ -75,7 +73,6 @@ function Add-MpPreference { [CmdletBinding()] param([string[]]$ExclusionPath, [s
 function Remove-MpPreference { [CmdletBinding()] param([string[]]$ExclusionPath, [string[]]$ExclusionProcess, [string[]]$ExclusionExtension, [string[]]$ExclusionIpAddress) Edit-Mp $PSBoundParameters $false }
 function Set-MpPreference { [CmdletBinding()] param([Parameter(ValueFromRemainingArguments)]$Rest) Write-Call "Set-MpPreference $Rest" }
 
-# --- Mounted disk images
 function Get-Disk { [CmdletBinding()] param() Read-State 'images' | ForEach-Object { [pscustomobject]@{ BusType = 'File Backed Virtual'; Location = $_.Path; Number = $_.Number } } }
 function Get-Partition { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { } }
 function Get-Volume { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { } }
@@ -88,7 +85,6 @@ function diskpart.exe {
   Save-State 'images' (@(Read-State 'images') + [pscustomobject]@{ Path = $f; Number = 9 })
 }
 
-# --- History, network, firewall
 function Get-WinEvent {
   [CmdletBinding()] param([hashtable]$FilterHashtable, [int]$MaxEvents)
   $r = @(Read-State 'events' | Where-Object { $_.LogName -eq $FilterHashtable.LogName -and @($FilterHashtable.Id) -contains $_.Id })
@@ -104,7 +100,7 @@ function New-NetFirewallRule { [CmdletBinding()] param($DisplayName, $Direction,
 function Remove-NetFirewallRule { [CmdletBinding()] param($DisplayName) }
 function Get-BitLockerVolume { [CmdletBinding()] param($MountPoint) [pscustomobject]@{ ProtectionStatus = 'Off' } }
 
-# --- Signatures: bytes that match one of Wine's own Windows files (copies included) count as Microsoft-signed.
+# Bytes that match one of Wine's own Windows files (copies included) count as Microsoft-signed.
 $script:MsHashes = $null
 function Get-AuthenticodeSignature {
   [CmdletBinding()] param([Alias('FilePath')][string]$LiteralPath)
@@ -114,7 +110,7 @@ function Get-AuthenticodeSignature {
   [pscustomobject]@{ Status = 'NotSigned'; SignerCertificate = $null }
 }
 
-# --- Programs that change how the PC starts are only written down.
+# Programs that change how the PC starts are only written down.
 foreach ($n in 'shutdown.exe', 'bcdedit.exe', 'manage-bde.exe', 'takeown.exe', 'icacls.exe') {
   Set-Item -Path "function:script:$n" -Value ([scriptblock]::Create(('Write-Call "{0} $args"; $global:LASTEXITCODE = 0' -f $n)))
 }

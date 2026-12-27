@@ -10,7 +10,6 @@ function Report([string]$name, [string[]]$problems) {
   else { Write-Host ("ok   {0} ({1:n1}s)" -f $name, $clock.Elapsed.TotalSeconds) -ForegroundColor Green }
 }
 
-# Everything else in tests runs on a victim's Windows PowerShell 5.1.
 $here = 'check.ps1', 'lint.ps1', 'data-check.ps1', 'unit.ps1'
 $on51 = @($Tool, 'run.ps1') + @(Get-ChildItem tests -Filter *.ps1 | Where-Object Name -notin $here | ForEach-Object { "tests/$($_.Name)" })
 

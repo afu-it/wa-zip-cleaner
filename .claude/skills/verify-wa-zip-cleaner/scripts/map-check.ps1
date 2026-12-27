@@ -1,5 +1,5 @@
 # Fails when the tool has a screen, a starter file or a switch that no feature file names, or a feature file names a
-# screen that is gone. Read from the code itself, so a new screen cannot be forgotten. Prints one line per problem.
+# screen that is gone. Prints one line per problem.
 param([string]$Tool = "$PSScriptRoot/../../../../wa-zip-cleaner.ps1")
 $root = (Resolve-Path "$PSScriptRoot/../../../..").Path
 $dir = "$PSScriptRoot/../features"

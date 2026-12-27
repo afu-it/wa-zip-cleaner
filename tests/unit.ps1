@@ -22,7 +22,6 @@ $load = foreach ($s in $ast.EndBlock.Statements) {
 function Check($ok, [string]$msg) { if (-not $ok) { "FAIL $msg" } }
 function Reset-Findings { $Findings.Clear() }
 
-# --- the tool's own list of findings
 Reset-Findings
 Add-Finding 'File' 'HIGH' 'C:\x\a.exe' 'first'; Add-Finding 'File' 'HIGH' 'C:\x\a.exe' 'second'
 Check ($Findings.Count -eq 1) 'one line per item, however many checks find it'
@@ -46,7 +45,6 @@ foreach ($call in $ast.FindAll({ param($n) $n -is [Management.Automation.Languag
   Check $(if ($severity -eq 'HIGH') { Get-HighHelp $f } else { Get-WarnHelp $f }) "line $($call.Extent.StartLineNumber): no Malay meaning for $severity $kind '$target' '$detail'"
 }
 
-# --- paths out of service and auto-start command lines
 $cases = @(
   @('"C:\Program Files\A B\x.exe" -k run', 'C:\Program Files\A B\x.exe'),
   @('C:\Program Files\A B\x.exe -k run', 'C:\Program Files\A B\x.exe'),
@@ -61,7 +59,6 @@ Reset-Findings; Scan-Rmm
 Check (@($Findings | Where-Object Target -eq 'Remote-control program: MSP360 RMM').Count -eq 1) 'a remote-control service in an unquoted "Program Files" path is missed'
 Remove-Item Function:\Get-CimInstance
 
-# --- a folder link that points back up must not trap the file walk
 $tree = Join-Path ([IO.Path]::GetTempPath()) "waz-unit-$PID"
 $null = New-Item -ItemType Directory -Force "$tree/in/deep"; Set-Content "$tree/in/deep/a.txt" 'a'; Set-Content "$tree/top.txt" 'b'
 $null = New-Item -ItemType SymbolicLink -Path "$tree/in/loop" -Target $tree
@@ -75,13 +72,12 @@ Check (($order | Sort-Object) -join '|' -eq '|/in|/in/deep|/in/deep/a.txt|/in/lo
 Check ($order.IndexOf('/in/deep/a.txt') -lt $order.IndexOf('/in/deep') -and $order.IndexOf('/in/deep') -lt $order.IndexOf('/in') -and $order[-1] -eq '') 'a folder goes before what is inside it'
 Remove-Item "$tree/in/loop"; Remove-Item $tree -Recurse
 
-# --- names
 $lures = 'Click here to view10.6.zip', 'PDF_AB12-3_20261101123456.zip', 'SENARAI DOKUMEN 2026.zip'
 foreach ($n in $lures) { Check ($n -match $LureRegex) "lure name missed: $n" }
 foreach ($n in 'Resit Klinik 2026.zip', 'Laporan bulanan.pdf', 'Windows10.vhdx.txt', 'invois-oktober.pdf') { Check ($n -notmatch $LureRegex) "ordinary name taken as a lure: $n" }
 Check ((Test-ExclProcBad 'svchost_update.exe') -and -not (Test-ExclProcBad 'chrome.exe')) 'Defender program exclusions: a fake system name is bad, a browser is not'
 
-# --- the opt-in report never carries a name, a phone number or a private file name
+# The opt-in report never carries a name, a phone number or a private file name.
 $script:PiiNames = 'siti', 'KLINIK-01'
 $pii = "C:\Users\siti\Downloads\Gaji Kakitangan.xlsx KLINIK-01 kaunter@klinik.example 012-3456789 192.168.1.20 S-1-5-21-111-222-333-1001"
 $clean = Hide-Pii $pii
@@ -89,7 +85,7 @@ foreach ($secret in 'siti', 'Gaji', 'KLINIK-01', 'kaunter', 'klinik.example', '3
 Check ((Hide-Pii 'C:\Users\siti\Downloads\Click here to view10.6.zip') -match 'Click here to view10\.6\.zip') 'a lure name stays in the report as evidence'
 Check ((Hide-Pii 'siti@klinik.example') -eq '<email>') "an address that starts with the account name leaves the clinic's address: $(Hide-Pii 'siti@klinik.example')"
 
-# --- files offered as samples: never a person's own
+# Files offered as samples are never a person's own.
 $tmp = 'C:\Users\siti\AppData\Local\Temp'
 foreach ($p in 'C:\Users\siti\Downloads\a.exe', "$tmp\Laporan.pdf", 'C:\Users\siti\AppData\Roaming\Mozilla\Firefox\Profiles\x\storage\default\https+++web.whatsapp.com\.metadata-v2', "$tmp\unins000.dat") {
   Check (-not (Test-SampleName $p)) "offered as a sample: $p"

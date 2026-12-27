@@ -11,14 +11,12 @@
     return
   }
   $url = 'https://raw.githubusercontent.com/afu-it/wa-zip-cleaner/main/wa-zip-cleaner.ps1'
-  # Opened as 32-bit PowerShell (x86): start the tool in 64-bit PowerShell, or Safe Mode cannot be set up (WAZ-B6PDP).
+  # Opened as 32-bit PowerShell (x86): start the tool in 64-bit PowerShell, or Safe Mode cannot be set up.
   $ps = Join-Path $env:windir 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
   if (-not (Test-Path -LiteralPath $ps)) { $ps = 'powershell' }
   $start = Get-Date
 
-  # The tool file can vanish while it runs: an antivirus quarantines it (Malwarebytes, Nov 2026),
-  # or malware on the PC deletes it (PC with an antivirus-killer driver, Nov 2026).
-  # Only blame an antivirus when Defender's own history shows it; otherwise say we do not know.
+  # The tool file can vanish while it runs: an antivirus quarantines it, or malware on the PC deletes it.
   $why = {
     $name = $null
     try {
@@ -53,7 +51,7 @@
   & $ps -NoProfile -ExecutionPolicy Bypass -File $p
   $code = $LASTEXITCODE
   if ($code -ne 1) { if (-not (Test-Path -LiteralPath $p)) { & $why }; return }
-  # Exit 1 = HIGH findings. Never lose the Y question because the tool file vanished (2026-11-26).
+  # Exit 1 = HIGH findings.
   if (-not (Test-Path -LiteralPath $p)) {
     & $why
     Write-Host 'Muat turun semula supaya boleh bersihkan... (Downloading again so cleaning can still run...)' -ForegroundColor Cyan

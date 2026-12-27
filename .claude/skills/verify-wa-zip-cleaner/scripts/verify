@@ -62,7 +62,6 @@ class PC:
         return out
 
 
-# --- building the PCs
 def fingerprint():
     parts = [HERE / n for n in ('LabHost.cs', 'WinStandIns.psm1', 'build-host.ps1')] + [TOOLS / n / '.sha256' for n in ('pwsh', 'pwsh-win', 'wine')]
     return hashlib.sha256(b''.join(p.read_bytes() for p in parts) + inspect.getsource(setup).encode()).hexdigest()
@@ -144,7 +143,6 @@ def doctor(pc=None):
     return good and alone
 
 
-# --- driving
 def drive(pc, starter, answers, evidence, label, quiet=180):
     """Double-clicks a .bat file and types each answer only once its question is on screen. Returns the screen text.
     A window that prints nothing for `quiet` seconds is waiting for an answer nobody gave: it is closed and reported."""
