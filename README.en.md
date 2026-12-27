@@ -343,7 +343,7 @@ IOCs: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). Case reports (findings
 This project is free and open source. Anyone can help: developers, vibecoders, the Malaysian cybersecurity community.
 
 - Found a new version of this malware? Open an [Issue](https://github.com/afu-it/wa-zip-cleaner/issues) with the hash or a VirusTotal/Triage link. Do not upload the malware file directly.
-- Can code? Add detection to `wa-zip-cleaner.ps1` or a rule to `winos4-whatsapp.yar`, and open a Pull Request. Make sure the tests pass.
+- Can code? Add detection to `wa-zip-cleaner.ps1` or a rule to `winos4-whatsapp.yar`, and open a Pull Request. Run `./check` first (Mac or Linux); the Windows tests run by themselves in the Pull Request.
 - Can write or design? Help improve this guide, translate it, or make a warning poster.
 - Security person? Review [docs/REPORT.md](docs/REPORT.md), or share the IOCs to MalwareBazaar/ThreatFox.
 
