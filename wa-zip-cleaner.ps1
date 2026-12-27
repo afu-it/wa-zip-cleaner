@@ -33,7 +33,7 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.28.151'
+$Version = '2026.12.28.152'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
 # Safe Mode cannot be set up.
@@ -631,7 +631,7 @@ $WarnHelp = @(
   ,@('Ping32', 'Program kawalan jauh Ping32. Penggodam kempen VBS WhatsApp pasang dia untuk kawal dan intai PC anda.', 'Taip Y: tool akan buang dia, pada semua PC. Kalau office memang guna Ping32, minta IT pasang semula.')
   ,@('Firewall blocks', 'Firewall disuruh sekat semua sambungan keluar. Malware buat ni supaya antivirus tak dapat update atau hantar amaran, tapi benarkan dirinya sendiri.', 'Kalau bukan anda atau IT yang tetapkan: Windows Security > Firewall & network protection > Restore firewalls to default > Restore.')
   ,@('VulcanRAT', 'Fail driver sementara dalam folder driver Windows. VulcanRAT guna fail macam ni untuk matikan antivirus.', 'Hantar screenshot kepada orang IT. Kalau ada juga merah [HIGH], taip Y untuk bersihkan, kemudian restart.')
-  ,@('ManageEngine UEMS', 'Program kawalan jauh. Office kadang pasang untuk urus PC staf. Kalau PC sendiri, penggodam yang pasang untuk kawal PC anda.', 'Taip Y: tool akan buang dia. Kalau IT syarikat yang pasang, mereka boleh pasang semula.')
+  ,@('ManageEngine UEMS', 'Program kawalan jauh. Office kadang pasang untuk urus PC staf. Kalau PC sendiri, penggodam yang pasang untuk kawal PC anda.', $(if ($Owner -eq 'Office') { 'Tanya IT office. Kalau bukan mereka yang pasang: jalankan tool ni semula tanpa -Owner Office dan taip Y.' } else { 'Taip Y: tool akan buang dia. Kalau IT syarikat yang pasang, mereka boleh pasang semula.' }))
   ,@('IP-guard', 'Program pengintip IP-guard (OCular). Dia rakam skrin, apa yang ditaip, emel, browser dan internet.', 'Tanya IT office sama ada mereka yang pasang. Kalau bukan: cabut internet PC ni, backup dokumen, dan pasang semula Windows.')
   ,@('Remote-control program', 'Program kawalan jauh (contoh AnyDesk, UltraViewer). Sesiapa yang ada akses boleh guna PC anda dari jauh.', 'Kalau anda tak pasang sendiri: Settings > Apps > cari nama program tu > Uninstall.')
   ,@('Admin permission prompt', 'Tetingkap "Benarkan program ni buat perubahan?" dah dimatikan. Program boleh pasang diri tanpa tanya anda.', 'Taip Y bila ditanya: tool akan hidupkan semula tetingkap ni, kemudian restart PC. Atau buat sendiri: taip UAC dalam carian Windows > Change User Account Control settings > naikkan slider satu tingkat > OK.')
@@ -772,7 +772,7 @@ function Resolve-ImagePath([string]$img) {
 function Get-ImageFile([string]$img) {
   $img = "$img".Trim()
   if ($img.StartsWith('"')) { $e = $img.IndexOf('"', 1); if ($e -gt 0) { $img = $img.Substring(1, $e - 1) } }
-  elseif ($img -match '^(.+?\.(exe|sys|dll|dat|bin|tmp|bat|cmd|vbs|vbe|js|ps1))(\s|$)') { $img = $Matches[1] }
+  elseif ($img -match '^(.+?\.exe)(\s|$)' -or $img -match '^(.+?\.(sys|dll|dat|bin|tmp|bat|cmd|vbs|vbe|js|ps1))(\s|$)') { $img = $Matches[1] }
   Resolve-ImagePath $img
 }
 # Winos/ValleyRAT hiding places: Public\Libraries, a folder named with symbols, or a driver with no file extension in the
@@ -2149,7 +2149,8 @@ function Register-DeleteOnRestart([string]$p) {
       Add-Type -Namespace WaZip -Name MoveFile -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string a, string b, int f);'
     }
     $all = @()
-    if (Test-Path -LiteralPath $p -PathType Container) { $all += @(Get-TreeFiles $p -Folders | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName }) }
+    $top = Get-Item -LiteralPath $p -Force
+    if ($top -is [IO.DirectoryInfo] -and -not ($top.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $all += @(Get-TreeFiles $p -Folders | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName }) }
     $all += $p
     $ok = 0
     # [NullString]: PowerShell passes a plain $null to a string parameter as "", and MoveFileEx then fails.
@@ -2288,6 +2289,12 @@ function Stop-IpGuardProcs {
   }
 }
 
+function Get-RemovalTarget([string]$File, [string]$OwnName) {
+  $m = [regex]::Match($File, "(?i)^[a-z]:\\(Users\\[^\\]+\\|(?!Users\\))([^\\]+\\)*?($OwnName)(?=\\)")
+  if (-not $m.Success) { $m = [regex]::Match($File, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\(?!(System|Microsoft Shared|Services|Microsoft|Windows[^\\]*|Common Files)\\)[^\\]+(?=\\)') }
+  if ($m.Success) { $m.Value } else { $File }
+}
+
 # Netresec: a WhatsApp VBS variant installs the Ping32 monitoring agent (NSecRTS.exe) instead of ManageEngine.
 $Ping32Why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
 function Scan-Ping32 {
@@ -2299,11 +2306,11 @@ function Scan-Ping32 {
     $img = [string]$pr.ImagePath
     if ($img -notmatch $rx -or $pr.DeleteFlag -eq 1) { continue }
     Add-Finding 'Service' 'HIGH' $svc.PSChildName "Ping32 remote-control service ($img). $why" @{ RegPath = $svc.PSPath; Image = '' }
-    $dirs += Split-Path (Get-ImageFile $img)
+    $dirs += Get-RemovalTarget (Get-ImageFile $img) 'NSEC|Ping32[^\\]*'
   }
   foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })) {
     Add-Finding 'Process' 'HIGH' "$($p.Name) (PID $($p.ProcessId))" $why @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
-    $dirs += Split-Path $p.ExecutablePath
+    $dirs += Get-RemovalTarget $p.ExecutablePath 'NSEC|Ping32[^\\]*'
   }
   foreach ($root in @(${env:CommonProgramFiles(x86)}, $env:CommonProgramFiles, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)) {
     if (-not $root) { continue }
@@ -2313,7 +2320,7 @@ function Scan-Ping32 {
   }
   $dirs = @($dirs | Where-Object { $_ } | Sort-Object -Unique)
   foreach ($d in $dirs | Where-Object { $c = $_; -not ($dirs | Where-Object { $c.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) }) {
-    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program folder. $why" }
+    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program files. $why" }
   }
   foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $u.PSPath -ErrorAction SilentlyContinue
@@ -2333,15 +2340,15 @@ function Scan-UltraViewer {
     $img = [string]$pr.ImagePath
     if ($img -notmatch '(?i)UltraViewer' -or $pr.DeleteFlag -eq 1) { continue }
     Add-Finding 'Service' 'HIGH' $svc.PSChildName "$why ($img)" @{ RegPath = $svc.PSPath; Image = '' }
-    $dirs += Split-Path (Get-ImageFile $img)
+    $dirs += Get-RemovalTarget (Get-ImageFile $img) 'UltraViewer[^\\]*'
   }
   foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })) {
     Add-Finding 'Process' 'HIGH' "$($p.Name) (PID $($p.ProcessId))" $why @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
-    $dirs += Split-Path $p.ExecutablePath
+    $dirs += Get-RemovalTarget $p.ExecutablePath 'UltraViewer[^\\]*'
   }
   foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) { if ($root) { $dirs += Join-Path $root 'UltraViewer' } }
   foreach ($d in $dirs | Where-Object { $_ } | Sort-Object -Unique) {
-    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "UltraViewer program folder. $why" }
+    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "UltraViewer program files. $why" }
   }
   foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
     if ([string](Get-ItemProperty -LiteralPath $u.PSPath -ErrorAction SilentlyContinue).DisplayName -match '(?i)^UltraViewer') {
@@ -2376,11 +2383,9 @@ function Add-SignedRemoval([string]$tool, [string[]]$paths, [string]$why) {
     Add-Finding 'Process' 'HIGH' "$($pc.Name) (PID $($pc.ProcessId))" "$tool program, found by its code-signing company. $why" @{ Pid = $pc.ProcessId; Path = $pc.ExecutablePath }
   }
   foreach ($p in $paths | Sort-Object -Unique) {
-    # Its own folder under Program Files, Common Files or ProgramData goes whole; shared folders and anywhere else only the file.
-    $m = [regex]::Match($p, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\[^\\]+(?=\\)')
-    $t = if ($tool -ne 'IP-guard' -and $m.Success -and $m.Value -notmatch '(?i)\\(System|Microsoft Shared|Services|Microsoft|Windows[^\\]*|Common Files)$') { $m.Value } else { $p }
+    $t = if ($tool -eq 'IP-guard') { $p } else { Get-RemovalTarget $p "$tool[^\\]*" }
     if (-not (Test-Path -LiteralPath $t)) { continue }
-    if ($Findings | Where-Object { $_.Kind -eq 'File' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
+    if ($Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'HIGH' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
     Add-Finding 'File' 'HIGH' $t "$tool program, found by its code-signing company. $why"
   }
 }

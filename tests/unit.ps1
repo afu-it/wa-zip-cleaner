@@ -48,6 +48,7 @@ foreach ($call in $ast.FindAll({ param($n) $n -is [Management.Automation.Languag
 $cases = @(
   @('"C:\Program Files\A B\x.exe" -k run', 'C:\Program Files\A B\x.exe'),
   @('C:\Program Files\A B\x.exe -k run', 'C:\Program Files\A B\x.exe'),
+  @('C:\Program Files\Vue.js Tools\x.exe -k run', 'C:\Program Files\Vue.js Tools\x.exe'),
   @('\??\C:\Windows\Temp\d.sys', 'C:\Windows\Temp\d.sys'),
   @('\SystemRoot\System32\drivers\d.sys', 'C:\Windows\System32\drivers\d.sys'),
   @('System32\drivers\d.sys', 'C:\Windows\System32\drivers\d.sys'))
@@ -57,7 +58,23 @@ Check ((@(Get-CmdPaths 'rundll32.exe "C:\Users\siti\AppData\x.dll",Run') -join '
 function Get-CimInstance($Class) { if ($Class -eq 'Win32_Service') { [pscustomobject]@{ PathName = 'C:\Program Files\RMM Agent\rmm.agent.exe --service' } } }
 Reset-Findings; Scan-Rmm
 Check (@($Findings | Where-Object Target -eq 'Remote-control program: MSP360 RMM').Count -eq 1) 'a remote-control service in an unquoted "Program Files" path is missed'
-Remove-Item Function:\Get-CimInstance
+
+$places = @(
+  @('C:\Users\siti\Downloads\UltraViewer_setup_6.6.exe', 'C:\Users\siti\Downloads\UltraViewer_setup_6.6.exe'),
+  @('D:\Kerja\UltraViewer_Desktop.exe', 'D:\Kerja\UltraViewer_Desktop.exe'),
+  @('C:\Users\UltraViewer\Desktop\UltraViewer_Desktop.exe', 'C:\Users\UltraViewer\Desktop\UltraViewer_Desktop.exe'),
+  @('C:\Users\siti\Desktop\UltraViewer 6\bin\UltraViewer_Desktop.exe', 'C:\Users\siti\Desktop\UltraViewer 6'),
+  @('C:\ProgramData\WazKit\UltraViewer_Desktop.exe', 'C:\ProgramData\WazKit'))
+function Test-Path { $true }
+foreach ($place in $places) {
+  function Get-CimInstance($Class) { if ($Class -eq 'Win32_Process') { [pscustomobject]@{ Name = 'x.exe'; ProcessId = 1; ExecutablePath = $place[0] } } }
+  Reset-Findings; Scan-UltraViewer
+  $goes = @($Findings | Where-Object Kind -eq 'File' | ForEach-Object Target) -join '; '
+  Check ($goes -eq $place[1]) "UltraViewer running from $($place[0]) removes: $goes"
+}
+Reset-Findings; Add-Finding 'File' 'WARN' 'C:\x\winrdgv3.exe' $near; Add-SignedRemoval 'IP-guard' @('C:\x\winrdgv3.exe') 'Always removed.'
+Check (@($Findings | Where-Object Kind -eq 'File').Severity -eq 'HIGH') 'IP-guard found by its signer stays a warning'
+Remove-Item Function:\Get-CimInstance, Function:\Test-Path
 
 $tree = Join-Path ([IO.Path]::GetTempPath()) "waz-unit-$PID"
 $null = New-Item -ItemType Directory -Force "$tree/in/deep"; Set-Content "$tree/in/deep/a.txt" 'a'; Set-Content "$tree/top.txt" 'b'
@@ -70,6 +87,8 @@ Check (Register-DeleteOnRestart $tree) 'deleting at the restart is refused'
 $order = @([WaZip.MoveFile]::Calls | ForEach-Object { $_.Substring($tree.Length).Replace('\', '/') })
 Check (($order | Sort-Object) -join '|' -eq '|/in|/in/deep|/in/deep/a.txt|/in/loop|/top.txt') "deleted at the restart: $($order -join '|')"
 Check ($order.IndexOf('/in/deep/a.txt') -lt $order.IndexOf('/in/deep') -and $order.IndexOf('/in/deep') -lt $order.IndexOf('/in') -and $order[-1] -eq '') 'a folder goes before what is inside it'
+[WaZip.MoveFile]::Calls.Clear(); $null = Register-DeleteOnRestart "$tree/in/loop"
+Check ([WaZip.MoveFile]::Calls.Count -eq 1) "a locked folder that is itself a link takes $([WaZip.MoveFile]::Calls.Count - 1) files behind it along"
 Remove-Item "$tree/in/loop"; Remove-Item $tree -Recurse
 
 $lures = 'Click here to view10.6.zip', 'PDF_AB12-3_20261101123456.zip', 'SENARAI DOKUMEN 2026.zip'

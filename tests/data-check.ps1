@@ -1,6 +1,6 @@
 param([string]$Root = (Split-Path $PSScriptRoot -Parent))
 
-$ownNames = 'Public|User|Dell|Default|siti|klinik|Waz\w*'
+$ownNames = 'Public|User|Dell|Default|siti|klinik|UltraViewer|Waz\w*'
 foreach ($name in git -C $Root ls-files | Where-Object { $_ -notmatch '\.(png|csv)$' }) {
   $n = 0
   foreach ($line in Get-Content -LiteralPath "$Root/$name") {
