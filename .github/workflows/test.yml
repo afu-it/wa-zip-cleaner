@@ -5,7 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./check
+        timeout-minutes: 10
   e2e:
+    needs: check
     strategy:
       fail-fast: false
       matrix:

@@ -33,10 +33,10 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$Version = '2026.12.24.150'
+$Version = '2026.12.28.152'
 
 # 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32: no bcdedit.exe or netcfg.exe there, so automatic
-# Safe Mode could never be set up (WAZ-B6PDP, Nov 2026: seven tries). Run again in 64-bit PowerShell, same arguments.
+# Safe Mode cannot be set up.
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess -and $PSCommandPath) {
   $ps64 = Join-Path $env:windir 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
   if (Test-Path -LiteralPath $ps64) {
@@ -51,7 +51,6 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 }
 if ($env:WAZIP_TEST_BITNESS) { Set-Content -LiteralPath $env:WAZIP_TEST_BITNESS -Value "$([Environment]::Is64BitProcess) $Owner $Fix"; exit 0 }
 
-# ---------------------------------------------------------------- IOCs ---
 # Known bad files (SHA-256). Sizes let us skip hashing unrelated files.
 $KnownBad = @(
   @{ Sha = '550d08c8459ef11e6177309526c0738848d064f7de5c91e0760255fc93159f99'; Size = 3141543;  Name = 'Lure ZIP (Click here to view*.zip)' }
@@ -385,7 +384,6 @@ $AbusedLegit = @(
   @{ Sha = 'a150614db8802e3700db945c42f7e9c2fb03cfdcbea7854b0b072a2e35a11b77'; Size = 375880;  Name = 'Microsoft VSPerfCmdUI.dll renamed SKYWEQ12.EXE (VSPMsg.dll sideload host, Dec 2026; VirusTotal 0/69)'; Vendor = 'Microsoft Visual Studio' }
   @{ Sha = '92f68fc7f6d0f544a750bf67b4903d1a4062d1372b7f98ab5c2f698eb61359bb'; Size = 33297920; Name = 'UEMSAgent.msi 6.0.3 dropped by the WhatsApp lures (MyCERT MA-1491)'; Vendor = 'ManageEngine' }
 )
-# Test hook: extra IOCs from a JSON file, so CI can exercise hash matching without real malware.
 if ($env:WAZIP_TEST_IOCS -and (Test-Path -LiteralPath $env:WAZIP_TEST_IOCS)) {
   $extra = Get-Content -Raw -LiteralPath $env:WAZIP_TEST_IOCS | ConvertFrom-Json
   foreach ($e in @($extra | ForEach-Object { $_ })) {
@@ -404,8 +402,6 @@ $ExclProcRegex = '(?i)^(QtsUpdater|svchost|rundll32|powershell|cmd|wscript|cscri
 $ExclPathBadRegex = '(?i)^[a-z]:\\Windows\\Temp(\\|$)|\\system32\\config\\systemprofile\\AppData(\\|$)|^[a-z]:\\[a-z]+_\*$|^[a-z]:\\ProgramData\\(CompanyTools|Microsoft\\DeviceSync)\\?$|\\Common Files\\NSEC\\'
 $ExclProcBadRegex = '(?i)\*|\.dll$|^(svchost_update|svcruntime_x64|SCLoader_x64|ghost_x64|TestRun_x64|white_notepad_download|svcagent|EventLog|SkinInstaller|SynTPHelper)\.exe$'
 # "<folder>\*" as a process exclusion means "programs started from that folder", not "every program".
-# WAZ-WTM7R (Nov 2026): FreeFileSync\Bin\* was read as the bare name "*" and the tool quarantined
-# V-Ray, IDM, DriverMax and Store apps. Such an entry is judged by its folder, like a path exclusion.
 function Test-ExclProcFolder([string]$v) { $v -match '\\' -and (Split-Path $v -Leaf) -match '^\*(\.\*|\.exe)?$' }
 function Test-ExclProcBad([string]$v) {
   if (Test-ExclProcFolder $v) { return [bool]($v -match $PersistRegex -or $v -match '(?i)\\(Temp|ProgramData)\\|\\AppData\\|^[a-z]:\\\*') }
@@ -477,27 +473,22 @@ $CnRmmSigners = [ordered]@{
   'UltraViewer' = 'DUC ?FABULOUS'
 }
 if ($env:WAZIP_TEST_CNSIGNER) { foreach ($cnT in $env:WAZIP_TEST_CNSIGNER -split ';') { $cnK, $cnV = $cnT -split '=', 2; $CnRmmSigners[$cnK] = $cnV } }
-# Browsers whose profiles we check. Chromium ones keep profiles under User Data; Opera keeps one in its own folder.
+# Chromium browsers keep profiles under User Data; Opera keeps one in its own folder.
 $BrowserRoots = @(
   @{ Name = 'Chrome'; Dir = 'AppData\Local\Google\Chrome\User Data'; Proc = 'chrome'; Policy = 'Google\Chrome' }
   @{ Name = 'Edge'; Dir = 'AppData\Local\Microsoft\Edge\User Data'; Proc = 'msedge'; Policy = 'Microsoft\Edge' }
   @{ Name = 'Brave'; Dir = 'AppData\Local\BraveSoftware\Brave-Browser\User Data'; Proc = 'brave'; Policy = 'BraveSoftware\Brave' }
   @{ Name = 'Opera'; Dir = 'AppData\Roaming\Opera Software\Opera Stable'; Proc = 'opera'; Policy = $null }
 )
-# A file opened straight from inside a ZIP is unpacked by Explorer to Temp\<guid>_<zip name>.zip<anything>\.
 # Archive programs unpack a file opened from inside an archive to Temp: Explorer to <guid>_<name>.zip.<n>\, WPS Office to
 # wpscompress\ (WAZ-LD2EW, Nov 2026: Defender caught WA-22NCC-123-112026.img there), 7-Zip to 7zO<hex>\, WinRAR to Rar$<id>\.
 $TempZipRegex = '(?i)\\Temp\\([0-9a-f]{8}-[0-9a-f-]{27}_[^\\]+\.zip[^\\]*|wpscompress|7zO[0-9A-F]+|Rar\$[^\\]+)\\'
 $VbsLureRegex = '(?i)(?<![a-z])(Statement|Debt|Hutang|Outstanding|Balance Sheet|Financial ?Report|Penyata|Invoice|Invois|Payment|Billing|Sila semak|Promissory|Reconciliation|Acknowledg|Application ?form|Income Tax|Cukai|Work Snapshot|Salary|Gaji|Claim|Tuntutan|LHDN|KWSP|EPF).*\.(vbs|vbe|js|wsf)$'
-# A document-named script is only a lure when it is not part of a developer tool, and a .js only when it
-# uses Windows Script Host. A developer PC had 11 Node.js files (firebase-tools, jose, VS Code extensions,
-# build_salary_deck.js) quarantined by name alone (opt-in report, Nov 2026).
 $DevPathRegex = '(?i)\\(node_modules|\.git|\.vscode|\.cursor|\.npm|site-packages|bower_components|vendor)\\|\\AppData\\Roaming\\(npm|Code|Cursor)\\|\\AppData\\Local\\Programs\\'
 # A folder name with six or more of these symbols is the Winos/ValleyRAT hiding place (victim reports, Nov 2026).
 $SymNameRegex = '([{}()\[\]@#!%&+=~,`''^$;][^\\]*){6}'
 # Folder straight under C:\Users\Public named with symbols, e.g. 4~=@}.QuB_ (KBXTR) or ~9_+`('{#,#@... (LLW58), Nov 2026.
 $PubSymRegex = '([{}()\[\]@#!%&+=~,`''^$;][^\\]*){4}'
-# Archive entries that make a WhatsApp zip dangerous: a program, a script or a disk image. Documents alone are not.
 $ArchRiskRegex = '(?i)\.(vhdx?|iso|img|vbs|vbe|js|jse|wsf|lnk|exe|msi|scr|bat|cmd|hta|ps1|com|pif)$'
 function Test-ScriptLure($f) {
   if ($f.Name -notmatch $VbsLureRegex -or $f.FullName -match $DevPathRegex) { return $false }
@@ -510,9 +501,7 @@ function Test-ScriptLure($f) {
   } catch { return $false }
 }
 
-# ------------------------------------------------------------- helpers ---
 function Say([string]$ms, [string]$en, [string]$color = 'Gray') {
-  # A step row waits on one line for its result tag; any message in between starts a fresh line.
   if ($script:MidLine) { Write-Host ''; $script:MidLine = $false }
   Write-Host "$ms" -ForegroundColor $color
   Write-Host "  ($en)" -ForegroundColor DarkGray
@@ -520,7 +509,6 @@ function Say([string]$ms, [string]$en, [string]$color = 'Gray') {
 
 $script:MidLine = $false
 $Rule = '  ' + ('_' * 62)
-# Section title in the menu style: a ruled line, then the title indented.
 function Show-Head([string]$ms, [string]$en) {
   Write-Host ''
   Write-Host $Rule -ForegroundColor DarkCyan
@@ -528,15 +516,11 @@ function Show-Head([string]$ms, [string]$en) {
   Write-Host "      $ms" -ForegroundColor White -NoNewline
   Write-Host "  ($en)" -ForegroundColor DarkGray
 }
-# A short status word on a coloured background, like BERSIH in green, so it reads at a glance.
 function Show-Tag([string]$text, [string]$fg, [string]$bg) {
   Write-Host ' ' -NoNewline
   Write-Host " $text " -ForegroundColor $fg -BackgroundColor $bg
 }
-# Progress 0-100% in the window title while the scan runs (AFU, Nov 2026: victims could not tell the scan
-# was still moving during the long file step). Dec 2026: Write-Progress moved to the title. On Windows 10 its bar redrew
-# old lines over the RESULT list, so a victim could not read what BAHAYA was (WAZ-YGELB, 22/12). The title never touches the text.
-# Each step owns a slice of the bar; the file step is most of the time, so it owns most of the bar.
+# Progress goes in the window title: on Windows 10 the Write-Progress bar redraws old lines over the text on screen.
 $ProgSlice = @(0, 4, 4, 6, 8, 8, 60, 5, 5)
 $script:Prog = @{ On = $false; Base = 0; Span = 0; Frac = 0.0; Step = ''; Sub = ''; Files = 0; Last = [Diagnostics.Stopwatch]::StartNew() }
 function Show-Prog([switch]$Force) {
@@ -549,9 +533,7 @@ function Show-Prog([switch]$Force) {
   if ($p.Files) { $st += "  ($($p.Files.ToString('N0')) fail / files)" }
   try { $Host.UI.RawUI.WindowTitle = "$st - WA-ZIP Cleaner v$Version" } catch {}
 }
-# Part of the current step done (0..1), with an optional folder name shown under the bar.
 function Set-Prog([double]$frac, [string]$sub) { $script:Prog.Frac = $frac; if ($PSBoundParameters.ContainsKey('sub')) { $script:Prog.Sub = $sub }; Show-Prog }
-# One scan step: label and dots on one line, then the result tag once the step finishes.
 function Invoke-Step([int]$n, [string]$ms, [scriptblock]$run) {
   $before = $Findings.Count
   $label = "  [$n/8] $ms"
@@ -563,7 +545,6 @@ function Invoke-Step([int]$n, [string]$ms, [scriptblock]$run) {
   $script:MidLine = $true
   $script:StepErr = New-Object System.Collections.Generic.List[string]
   if ($env:WAZIP_TEST_STEPERR -eq "$n") { Add-StepError 'test step error' }
-  # Errors a check prints are collected, so a step that could not finish is not reported as clean (opt-in reports, Nov 2026).
   try {
     & $run 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { Add-StepError ("$($_.Exception.Message)" -replace '\s+', ' ') } else { $_ } }
   } catch { Add-StepError ("$($_.Exception.Message)" -replace '\s+', ' ') }
@@ -586,17 +567,15 @@ function Invoke-Step([int]$n, [string]$ms, [scriptblock]$run) {
 
 $Findings = New-Object System.Collections.Generic.List[object]
 $DefExclLeft = @()
-# ManageEngine pieces that can outlive the agent folder (user reports, Oct 2026). The filter drivers and the
-# Device Control service were left behind on victim PCs after the agent folder went (opt-in reports, Nov 2026).
+# ManageEngine pieces that can outlive the agent folder: its filter drivers and the Device Control service.
 $MeSvcRegex = '(?i)^(MEARW?Service|MEARWFltDriver|DCFAFilter|uesAgentService)$'
-# Checks a step could not finish (an error, or a Windows part that refused to answer). Such a step is never called BERSIH.
 $script:StepErr = New-Object System.Collections.Generic.List[string]
 $script:NotChecked = New-Object System.Collections.Generic.List[string]
 function Add-StepError([string]$what) { $script:StepErr.Add($what) }
 $script:HideUnits = @()
 $script:ProcCache = $null
 $script:BadSvcHist = @()
-# Suspicious program files left in place (not quarantined), offered as samples: Prio 0 Defender-detected, 1 warning, 2 installed near the antivirus killer.
+# Offered as samples: Prio 0 Defender-detected, 1 warning, 2 installed near the antivirus killer.
 $script:Suspects = New-Object System.Collections.Generic.List[object]
 $script:MeTimes = @(); $script:SvcEvents = @()
 $script:MeNearBad = $null
@@ -613,19 +592,19 @@ $NeedRestart = $false
 function Test-ServicePendingDelete($name) {
   (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$name" -ErrorAction SilentlyContinue).DeleteFlag -eq 1
 }
+$RemovedTools = 'ManageEngine|IP-guard|Ping32|UltraViewer'
+function Test-About($Finding, [string]$Names) { "$($Finding.Detail)" -match "^($Names)\b" }
 function Add-Finding($Kind, $Severity, $Target, $Detail, $Extra = $null) {
   $key = "$Kind|$Target"
-  # Never a Windows program: cmd.exe was marked for quarantine and a real Windows task deleted with it (WAZ-V8NC2, Nov 2026).
+  # Never a Windows program.
   if ($Kind -eq 'File' -and "$Target".StartsWith($env:SystemRoot, [StringComparison]::OrdinalIgnoreCase) -and
       (Test-Path -LiteralPath $Target -PathType Leaf) -and (Test-MicrosoftSigned $Target)) { return }
   $prev = @($Findings | Where-Object { "$($_.Kind)|$($_.Target)" -eq $key })
   if ($prev.Count) {
-    # An IP-guard file replaces an earlier warning on it, or it is never removed (WAZ-3NR7T, Nov 2026: winrdgv3.exe
-    # was first a "near ManageEngine" warning, so its IP-guard HIGH was dropped and it stayed). Other warnings stay.
-    if ($Detail -eq 'IP-guard file' -and $prev[0].Severity -ne 'HIGH') { $prev[0].Severity = 'HIGH'; $prev[0].Detail = $Detail; $prev[0].Extra = $Extra }
+    if ($Severity -eq 'HIGH' -and $prev[0].Severity -ne 'HIGH' -and "$Detail" -match "^($RemovedTools|Driver file of removed service)\b") { $prev[0].Severity = 'HIGH'; $prev[0].Detail = $Detail; $prev[0].Extra = $Extra }
     return
   }
-  # Which program started a bad process, for the opt-in report (a fake FilmoraTray kept coming back, Nov 2026).
+  # Which program started a bad process, for the opt-in report.
   if ($Kind -eq 'Process' -and $Extra -is [hashtable] -and $Extra.Pid) {
     try {
       $self = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Extra.Pid)" -ErrorAction Stop
@@ -636,12 +615,12 @@ function Add-Finding($Kind, $Severity, $Target, $Detail, $Extra = $null) {
   $Findings.Add([pscustomobject]@{ Kind = $Kind; Severity = $Severity; Target = $Target; Detail = $Detail; Extra = $Extra })
 }
 
-# Plain-Malay meaning and next step for each warning, shown under the English detail.
-# A warning is something the tool will not remove by itself, so the user has to decide.
 $WarnHelp = @(
+  ,@('Antivirus killer still active', 'Pembunuh antivirus masih aktif di PC ni: dia dipasang berulang kali, kemudian padam diri sendiri. Program yang bawa dia balik belum dijumpai.', 'Cabut internet PC ni. Tukar kata laluan bank dan emel guna telefon, backup dokumen, kemudian pasang semula Windows. Taip Y bila tool tanya untuk hantar laporan, supaya kami boleh cari program tu.')
+  ,@('Automatic Safe Mode did not run', 'Kali lepas tool dah sediakan Safe Mode auto, tapi PC tak masuk Safe Mode.', 'Kalau ada merah [HIGH] lain: taip Y sekali lagi dan ikut langkah di skrin.')
   ,@('downloaded from WhatsApp Web', 'Fail ni dimuat turun dari WhatsApp Web. Malware ZIP WhatsApp sampai dengan cara ni.', 'Kalau anda tak minta fail ni atau tak kenal pengirim: padam dia. Kalau dah buka dan ada program atau VHD di dalam, jalankan tool ni dan taip Y.')
   ,@('Malware program ran', 'Rekod Windows tunjuk program malware ni pernah jalan di PC ni. Failnya mungkin dah dipadam, tapi PC ni pernah dijangkiti.', 'Jalankan tool ni dan taip Y untuk bersihkan. Tukar kata laluan bank dan emel guna telefon. Kalau tak pasti, backup dokumen dan format PC.')
-  # History only: the killer file is gone. It matched 'driver' below and told victims to uninstall a program (WAZ-69CW8, Nov 2026).
+  # Above 'driver' below, which also matches it and tells the user to uninstall a program.
   ,@('Service installed from a malware hiding place', 'Rekod lama: virus pernah pasang pembunuh antivirus di PC ni (tarikh di bawah). Fail tu dah tiada sekarang.', 'Kalau tiada merah [HIGH] lain, virus dah dibuang. Hidupkan Windows Update kalau dimatikan, dan tukar kata laluan bank dan emel guna telefon.')
   ,@('the attacker''s ManageEngine', 'Program ni dipasang hampir serentak dengan ManageEngine penggodam. Mungkin sebahagian serangan yang sama.', 'Taip Y bila tool tanya untuk hantar sampel supaya kami boleh semak. Kalau anda atau IT tak kenal program ni: Settings > Apps > Uninstall.')
   ,@('Defender detected', 'Windows Defender pernah jumpa virus di PC ni dalam 30 hari lepas.', 'Kalau nama virus tu ada ValleyRAT, Winos, Rozena atau Trojan: anggap PC pernah dijangkiti. Jalankan tool ni dan taip Y, kemudian tukar kata laluan guna telefon.')
@@ -652,7 +631,7 @@ $WarnHelp = @(
   ,@('Ping32', 'Program kawalan jauh Ping32. Penggodam kempen VBS WhatsApp pasang dia untuk kawal dan intai PC anda.', 'Taip Y: tool akan buang dia, pada semua PC. Kalau office memang guna Ping32, minta IT pasang semula.')
   ,@('Firewall blocks', 'Firewall disuruh sekat semua sambungan keluar. Malware buat ni supaya antivirus tak dapat update atau hantar amaran, tapi benarkan dirinya sendiri.', 'Kalau bukan anda atau IT yang tetapkan: Windows Security > Firewall & network protection > Restore firewalls to default > Restore.')
   ,@('VulcanRAT', 'Fail driver sementara dalam folder driver Windows. VulcanRAT guna fail macam ni untuk matikan antivirus.', 'Hantar screenshot kepada orang IT. Kalau ada juga merah [HIGH], taip Y untuk bersihkan, kemudian restart.')
-  ,@('ManageEngine UEMS', 'Program kawalan jauh. Office kadang pasang untuk urus PC staf. Kalau PC sendiri, penggodam yang pasang untuk kawal PC anda.', 'Kalau bukan office yang pasang: jalankan tool sekali lagi, pilih "PC sendiri" bila ditanya, kemudian taip Y.')
+  ,@('ManageEngine UEMS', 'Program kawalan jauh. Office kadang pasang untuk urus PC staf. Kalau PC sendiri, penggodam yang pasang untuk kawal PC anda.', $(if ($Owner -eq 'Office') { 'Tanya IT office. Kalau bukan mereka yang pasang: jalankan tool ni semula tanpa -Owner Office dan taip Y.' } else { 'Taip Y: tool akan buang dia. Kalau IT syarikat yang pasang, mereka boleh pasang semula.' }))
   ,@('IP-guard', 'Program pengintip IP-guard (OCular). Dia rakam skrin, apa yang ditaip, emel, browser dan internet.', 'Tanya IT office sama ada mereka yang pasang. Kalau bukan: cabut internet PC ni, backup dokumen, dan pasang semula Windows.')
   ,@('Remote-control program', 'Program kawalan jauh (contoh AnyDesk, UltraViewer). Sesiapa yang ada akses boleh guna PC anda dari jauh.', 'Kalau anda tak pasang sendiri: Settings > Apps > cari nama program tu > Uninstall.')
   ,@('Admin permission prompt', 'Tetingkap "Benarkan program ni buat perubahan?" dah dimatikan. Program boleh pasang diri tanpa tanya anda.', 'Taip Y bila ditanya: tool akan hidupkan semula tetingkap ni, kemudian restart PC. Atau buat sendiri: taip UAC dalam carian Windows > Change User Account Control settings > naikkan slider satu tingkat > OK.')
@@ -664,7 +643,7 @@ $WarnHelp = @(
   ,@('switched off by policy', 'Ada tetapan (policy) yang paksa Windows Defender mati, walaupun lepas restart. Malware buat ni supaya antivirus tak hidup semula.', 'Kalau bukan IT office yang tetapkan: hantar screenshot kepada orang IT untuk buang tetapan ni, kemudian restart.')
   ,@('Blocklist is OFF', 'Perlindungan Windows yang sekat driver bahaya dimatikan.', 'Windows Security > Device security > Core isolation details > hidupkan Microsoft Vulnerable Driver Blocklist > restart.')
   ,@('DefExcl', 'Antivirus disuruh abaikan folder ni, jadi fail dalam tu tak diperiksa.', 'Kalau bukan anda yang tetapkan: Windows Security > Virus & threat protection > Manage settings > Exclusions > Remove.')
-  ,@('extension|Extension', 'Browser dipaksa pasang extension, atau extension dipasang dari folder (bukan kedai rasmi). Extension boleh baca semua laman yang anda buka.', 'Biasa di PC office. Kalau PC sendiri: buang di browser > Extensions, atau jalankan tool semula dan pilih "PC sendiri".')
+  ,@('extension|Extension', 'Browser dipaksa pasang extension, atau extension dipasang dari folder (bukan kedai rasmi). Extension boleh baca semua laman yang anda buka.', 'Biasa di PC office. Kalau PC sendiri: buang di browser > Extensions.')
   ,@('Selenium|chromedriver', 'Alat untuk kawal Chrome secara automatik. Worm WhatsApp guna ni untuk hantar mesej kepada semua kenalan anda.', 'Kalau anda bukan programmer: padam fail atau folder tu.')
   ,@('VHD|virtual disk', 'Fail cakera maya. Malware ZIP WhatsApp sorok dirinya dalam fail macam ni.', 'Kalau bukan anda yang buat: padam fail tu (kalau ia sedang dibuka sebagai drive, Eject dulu).')
   ,@('driver|Driver', 'Driver lama yang ada lubang keselamatan. Penggodam guna driver macam ni untuk matikan antivirus.', 'Kalau tak kenal program yang pasang driver ni: Settings > Apps > uninstall program tu. Kalau tak pasti, hantar screenshot kepada orang IT.')
@@ -676,8 +655,6 @@ function Get-WarnHelp($f) {
   $txt = "$($f.Kind)|$($f.Target)|$($f.Detail)"
   foreach ($h in $WarnHelp) { if ($txt -match $h[0]) { return $h } }
 }
-# Plain-Malay meaning for each BAHAYA (HIGH) item. Before Dec 2026 only AMARAN had one, so a victim saw BAHAYA with just an
-# English line and asked what it was (WAZ-YGELB, 22/12: a KMS crack exclusion). Specific matches first, then one per kind.
 $HighHelp = @(
   ,@('cleanmgr', 'Tetapan ni buat tetingkap hitam "Administrator: cleanmgr.exe" muncul sendiri. Penggodam guna dia untuk dapat kuasa penuh di PC anda tanpa ditanya.')
   ,@('Windows activation crack \(KMS\)', 'Pengecualian ni dibuat oleh alat crack aktivasi Windows (KMS), bukan penggodam WhatsApp. Ia suruh antivirus abaikan fail crack tu.')
@@ -699,7 +676,6 @@ $HighHelp = @(
   ,@('^Cert\|', 'Sijil palsu yang buat server penggodam nampak selamat di mata PC anda.')
 )
 function Get-HighHelp($f) {
-  # Info items are varied; their AMARAN help (IP-guard, remote control, UAC, antivirus off) already fits, both lines.
   if ($f.Kind -eq 'Info') { return (Get-WarnHelp $f) }
   $txt = "$($f.Kind)|$($f.Target)|$($f.Detail)"
   $m = $null; foreach ($h in $HighHelp) { if ($txt -match $h[0]) { $m = $h[1]; break } }
@@ -730,11 +706,8 @@ function Test-Admin {
 
 $SizeIndex = @{}
 $NameIndex = @{}
-# Size 0 means only the hash is known (Get-FileHash on a victim PC): match those by file name instead.
 foreach ($k in $KnownBad + $AbusedLegit) { if ([long]$k.Size) { $SizeIndex[[long]$k.Size] = $true } elseif ($k.File) { $NameIndex[$k.File.ToLower()] = $true } }
 
-# When the tool last cleaned this PC. A killer that stopped coming back before then is history, not active:
-# WAZ-625V3 (Nov 2026) was told to reinstall Windows after the clean-up had already stopped 1,669 reinstalls.
 function Get-LastFixTime {
   $t = [datetime]::MinValue
   $lf = Join-Path $QuarantineRoot 'last-fix.txt'
@@ -742,10 +715,9 @@ function Get-LastFixTime {
   $t
 }
 
-# Every file under a folder, walked with a loop instead of Get-ChildItem -Recurse. Windows PowerShell 5.1
-# follows folder links (junctions, symlinks), so a link that points back up the tree made it recurse until
-# "call depth overflow" stopped the whole file scan (victim report, 4 Nov 2026). Links are not followed here.
-function Get-TreeFiles([string]$Root) {
+# Walked with a loop: Get-ChildItem -Recurse in Windows PowerShell 5.1 follows folder links (junctions, symlinks), and a
+# link that points back up the tree ends in "call depth overflow".
+function Get-TreeFiles([string]$Root, [switch]$Folders) {
   $stack = New-Object System.Collections.Stack
   $stack.Push((New-Object IO.DirectoryInfo $Root))
   while ($stack.Count) {
@@ -753,12 +725,18 @@ function Get-TreeFiles([string]$Root) {
     $items = try { $d.GetFileSystemInfos() } catch { @() }
     if ($script:Prog.On) { $script:Prog.Files += $items.Count; Show-Prog }
     foreach ($i in $items) {
-      # Windows Sandbox / container base layers hold a copied Windows (msvbvm60.dll, drivers): WAZ-955XG, Nov 2026.
-      if ($i -is [IO.DirectoryInfo]) { if (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -notmatch '(?i)\\ProgramData\\Microsoft\\Windows\\Containers$') { $stack.Push($i) } }
+      # Windows Sandbox / container base layers hold a copied Windows (msvbvm60.dll, drivers).
+      if ($i -is [IO.DirectoryInfo]) { if ($Folders) { $i }; if (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $i.FullName -notmatch '(?i)\\ProgramData\\Microsoft\\Windows\\Containers$') { $stack.Push($i) } }
       else { $i }
     }
   }
 }
+
+function Get-RecentManifest {
+  Get-ChildItem -LiteralPath $QuarantineRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'manifest.json') -ErrorAction SilentlyContinue } |
+    Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) }
+}
+function Test-RemovedBefore([string]$pattern) { [bool](Get-RecentManifest | Where-Object { Select-String -LiteralPath $_.FullName -Pattern $pattern -Quiet }) }
 
 function Get-Ioc([System.IO.FileInfo]$f) {
   if (-not $SizeIndex.ContainsKey([long]$f.Length) -and -not $NameIndex.ContainsKey($f.Name.ToLower())) { return $null }
@@ -779,41 +757,34 @@ function Get-UserHives {
 # Windows tags each download with the page it came from (Zone.Identifier). web.whatsapp.com there
 # ties a file to WhatsApp Web even after it was renamed or unpacked.
 function Test-WaOrigin([System.IO.FileInfo]$f) {
-  # The WhatsApp Desktop app keeps received files in its own Transfers folder, with no download mark
-  # (WAZ-LD2EW, Nov 2026: WA-22NCC-123-112026 (2)_9433.zip in Transfers\2026-46 held the .img Defender caught).
+  # The WhatsApp Desktop app keeps received files in its own Transfers folder, with no download mark.
   if ($f.FullName -match '(?i)\\5319275A\.WhatsAppDesktop_[^\\]+\\LocalState\\Sessions\\[^\\]+\\Transfers\\') { return $true }
   if ($f.FullName -notmatch '(?i)^[a-z]:\\Users\\[^\\]+\\(Downloads|Desktop|Documents)\\') { return $false }
   $z = Get-Content -LiteralPath $f.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue
   [bool]($z | Where-Object { $_ -match '(?i)^(HostUrl|ReferrerUrl)=(blob:)?https?://web\.whatsapp\.com' })
 }
 
-# Service ImagePath (\??\C:\..., \SystemRoot\..., System32\...) to a plain file path.
 function Resolve-ImagePath([string]$img) {
   $img = $img.Trim().Trim('"')
   ($img -replace '^\\\?\?\\', '' -replace '^\\SystemRoot', $env:SystemRoot -replace '^System32', "$env:SystemRoot\System32").Trim('"')
 }
 
-# The program file of a service command line: the quoted part, or the path up to its extension.
 function Get-ImageFile([string]$img) {
   $img = "$img".Trim()
   if ($img.StartsWith('"')) { $e = $img.IndexOf('"', 1); if ($e -gt 0) { $img = $img.Substring(1, $e - 1) } }
-  elseif ($img -match '^(.+?\.(exe|sys|dll|dat|bin|tmp|bat|cmd|vbs|vbe|js|ps1))(\s|$)') { $img = $Matches[1] }
+  elseif ($img -match '^(.+?\.exe)(\s|$)' -or $img -match '^(.+?\.(sys|dll|dat|bin|tmp|bat|cmd|vbs|vbe|js|ps1))(\s|$)') { $img = $Matches[1] }
   Resolve-ImagePath $img
 }
-# A service or driver file in a Winos/ValleyRAT hiding place: Public\Libraries, a folder named with symbols, or a
-# driver with no file extension in the Windows drivers folder (ardrv floods and 1jlk5tbaaa, opt-in reports Nov 2026).
+# Winos/ValleyRAT hiding places: Public\Libraries, a folder named with symbols, or a driver with no file extension in the
+# Windows drivers folder.
 function Test-HideImage([string]$p) {
   if (-not $p) { return $false }
   if ($p -match '(?i)\\Users\\Public\\Libraries\\') { return $true }
   $dir = $p.Substring(0, [Math]::Max(0, $p.LastIndexOf('\')))
   foreach ($seg in @($dir -split '\\')) { if ($seg -match $SymNameRegex) { return $true } }
-  # The file itself named with symbols in Temp or AppData (WAZ-RJFPZ, Dec 2026: RedCastle RCFlCtrl driver loaded
-  # hundreds of times from Temp\~157453393147`~`&=!&+%4 after the attacker's ManageEngine; v133 only warned).
   if ($p -match '(?i)\\(Temp|AppData)\\' -and (Split-Path $p -Leaf) -match $SymNameRegex) { return $true }
   [bool]($p -match '(?i)\\System32\\drivers\\[^\\.]+$')
 }
-# The folder that is quarantined as one piece: the top folder under Public\Libraries (which normally holds no
-# folders), or a symbol-named top folder under ProgramData.
 function Get-HideUnit([string]$p) {
   if (-not $p) { return $null }
   foreach ($base in "$env:SystemDrive\Users\Public\Libraries\", "$env:ProgramData\", "$env:SystemDrive\Users\Public\") {
@@ -827,9 +798,8 @@ function Get-HideUnit([string]$p) {
   }
   $null
 }
-# A random-named loader folder straight under AppData, Temp or ProgramData: {GUID}, a long hex name, or hs<hex>
-# (6S85A victim, Nov 2026: RuntimeBroker.exe and Hidden+System QtsVFS.dll in AppData\Local\{GUID}\ re-dropped
-# the drivers after every clean-up because only the process and the Run value were removed).
+# Loader folders straight under AppData, Temp or ProgramData: {GUID}, a long hex name, or hs<hex>. The loader in one drops
+# the drivers again when only the process and the Run value are removed.
 $RandDirRegex = '(?i)^(\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?|[0-9a-f]{12,20}|hs[0-9a-f]{6,10})$'
 function Get-RandUnit([string]$p) {
   if (-not $p) { return $null }
@@ -846,11 +816,9 @@ function Get-ProcCache {
   if ($null -eq $script:ProcCache) { $script:ProcCache = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) }
   $script:ProcCache
 }
-# The folder of a UAC-loop program goes too, or the next auto-start the malware adds starts it again.
 function Add-UacLoopDir([string]$cmd) {
   $d = [regex]::Match($cmd, '(?i)[a-z]:\\[^"]*?\\AppData\\Roaming\\Microsoft\\[^\\"]+').Value
   if (-not $d -or -not (Test-Path -LiteralPath $d -PathType Container) -or $script:HideUnits -contains $d) { return }
-  # One unit, like a hiding folder: files inside it already flagged move with it instead of failing on their own.
   $script:HideUnits += $d
   Add-Finding 'File' 'HIGH' $d 'Program folder hidden in AppData\Roaming\Microsoft and started at logon. Malware there asks for admin again and again until you press Yes.' @{ Unit = $true }
   foreach ($pr in Get-ProcCache) {
@@ -860,8 +828,6 @@ function Add-UacLoopDir([string]$cmd) {
     }
   }
 }
-# One finding for the whole hiding folder: every file in it goes, whatever its extension (YXP2B kept loading "3#.8"),
-# and so do programs running from it.
 function Add-HideUnit([string]$dir, [string]$why, [switch]$Rand) {
   if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return }
   if ($script:HideUnits -contains $dir) { return }
@@ -884,10 +850,6 @@ function Add-HideUnit([string]$dir, [string]$why, [switch]$Rand) {
     }
   }
 }
-# Scheduled tasks as one list. In Safe Mode the Task Scheduler does not answer, so the task files are read instead
-# (two Safe Mode reports, Nov 2026, listed no tasks and left the ManageEngine tasks behind).
-# Loads the token and registry helpers. Remove-RegKeyAdmin used them before Grant-RegAdmin had loaded them, so the
-# ManageEngine and AdventNet key clean-up failed with "Unable to find type [WazTokPriv]" (7M72Y, SQ9VE, Nov 2026).
 function Initialize-WazTokPriv {
   if (-not ('WazTokPriv' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -917,8 +879,6 @@ public static class WazTokPriv {
   }
 }
 function Grant-RegAdmin([string]$psPath) {
-  # Turn on the take-ownership and restore rights the admin token already holds, then give
-  # Administrators full control of an HKLM key and its subkeys.
   Initialize-WazTokPriv
   [WazTokPriv]::Enable('SeTakeOwnershipPrivilege'); [WazTokPriv]::Enable('SeRestorePrivilege')
   $sub = $psPath -replace '^HKLM:\\', ''
@@ -938,7 +898,6 @@ function Grant-RegAdmin([string]$psPath) {
 }
 
 function Remove-RegKeyAdmin([string]$psPath) {
-  # Delete an HKLM key and its subkeys, deepest first, without write access to the parent.
   Initialize-WazTokPriv
   $sub = $psPath -replace '^HKLM:\\', ''
   $rk = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub)
@@ -950,6 +909,7 @@ function Remove-RegKeyAdmin([string]$psPath) {
   if ($r -ne 0) { throw "registry key could not be deleted (error $r): $sub" }
 }
 
+# In Safe Mode the Task Scheduler does not answer, so the task files are read instead.
 function Get-WazTasks {
   $list = @()
   if (-not $env:WAZIP_TEST_TASKFILES) { $list = @(Get-ScheduledTask -ErrorAction SilentlyContinue) }
@@ -993,25 +953,21 @@ function Get-LolMatch([string]$path) {
   $h = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
   if (-not $h) { return $null }
   $lol = $LolDrivers[$h.ToLower()]
-  # Defender's own KslD.sys is on the list as vulnerable, yet Defender installs and loads it from these two
-  # folders on every up-to-date PC (WAZ-TN9AR, Dec 2026). A signed Microsoft copy there is not the user's to remove.
+  # Defender's own KslD.sys is on the list as vulnerable, yet Defender installs and loads it from these two folders on
+  # every up-to-date PC. A signed Microsoft copy there is not the user's to remove.
   if ($lol -and $lol.kind -ne 'malicious' -and $path -match '(?i)\\(System32\\drivers\\wd|ProgramData\\Microsoft\\Windows Defender\\Platform\\[^\\]+\\Drivers)\\[^\\]+\.sys$' -and (Test-MicrosoftSigned $path)) { return $null }
   $lol
 }
 
-# HWiNFO (hardware monitor) loads its own signed driver from Temp as HWiNFO64A_<n>.SYS, service HWiNFO_<n>.
-# WAZ-N5DZS (Nov 2026) had it removed as an antivirus killer. A LOLDrivers-listed or unsigned file never counts.
-# A random mixed-case name such as AtvUzFrZevJtTrD: letters only, 12-24 long, case flips at least three times.
 function Test-RandomFolderName([string]$n) {
   $n -cmatch '^[A-Za-z]{12,24}$' -and [regex]::Matches($n, '[a-z][A-Z]').Count -ge 3 -and [regex]::Matches($n, '[A-Z]').Count -ge 4
 }
-# Core of a driver file name: 360FsFlt_win10.sys and 360FsFlt.sys -> 360fsflt, DsArk64_win10.sys -> dsark.
 function Get-DriverStem([string]$name) {
   $s = ([IO.Path]::GetFileNameWithoutExtension($name).ToLower() -replace '_?win\d*$', '') -replace '[^a-z0-9]', ''
   $s -replace '(x64|x86|64|32)?\d*$', ''
 }
-# True when a file keeps the LOLDrivers name or the same maker prefix. 360 Total Security's installer
-# unpacks 360Box64_win10.sys and 360FsFlt.sys in Temp; LOLDrivers calls that driver 360fsflt_win10.sys (WAZ-L9XTM, Nov 2026).
+# 360 Total Security's installer unpacks 360Box64_win10.sys and 360FsFlt.sys in Temp; LOLDrivers calls that driver
+# 360fsflt_win10.sys.
 function Test-SameDriverName([string]$file, [string]$lolName) {
   $a = Get-DriverStem $file; $b = Get-DriverStem $lolName
   if ($a.Length -lt 3 -or $b.Length -lt 3) { return $false }
@@ -1021,11 +977,9 @@ function Test-SameDriverName([string]$file, [string]$lolName) {
 }
 function Test-ToolDriver([string]$img, [string]$svcName) {
   $p = ($img.Trim().Trim('"') -replace '^\\\?\?\\', '')
-  # HWiNFO and GPU-Z unpack their own driver to Temp each run: HWiNFO64A_216.SYS, HWiNFO_x64_216.sys, GPU-Z-v8.sys
-  # (WAZ-8PVNC, Nov 2026). Only a validly signed copy that LOLDrivers does not list is let through.
+  # HWiNFO and GPU-Z unpack their own driver to Temp each run: HWiNFO64A_216.SYS, HWiNFO_x64_216.sys, GPU-Z-v8.sys.
   if ((Split-Path $p -Leaf) -notmatch '(?i)^(HWiNFO(32|64)[A-Z]?_\d+|HWiNFO_x(64|86)_\d+|GPU-Z-v\d+)\.SYS$') { return $false }
-  # HWiNFO deletes its driver when it closes but leaves the service entry. With no file and nothing loaded there is
-  # nothing to judge or remove; it was shown as HIGH and the victim hunted for a file that is not there (Nov 2026).
+  # HWiNFO deletes its driver when it closes but leaves the service entry.
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) {
     if (-not $svcName) { return $false }
     # sc.exe reports kernel drivers too; state 1 is STOPPED in every Windows language.
@@ -1041,7 +995,6 @@ function ConvertTo-RegExePath([string]$psPath) {
   $p -replace '^HKLM:', 'HKLM' -replace '^HKCU:', 'HKCU'
 }
 
-# --------------------------------------------------------------- scans ---
 function Scan-Registry {
   foreach ($hive in Get-UserHives) {
     foreach ($sub in '0', '1') {
@@ -1072,7 +1025,7 @@ function Scan-Registry {
   foreach ($k in 'HKLM:\SOFTWARE\IpDates_info', 'HKLM:\SOFTWARE\WOW6432Node\IpDates_info') {
     if (Test-Path -LiteralPath $k) { Add-Finding 'RegKey' 'HIGH' $k 'Winos4.0 final-stage config (IpDates_info).' }
   }
-  # ThreatBook / Huorong (2026): Silver Fox keeps its settings in these keys.
+  # ThreatBook / Huorong: Silver Fox keeps its settings in these keys.
   foreach ($k in 'HKLM:\SOFTWARE\JDBCC', 'HKLM:\SOFTWARE\WOW6432Node\JDBCC', 'HKLM:\SOFTWARE\SysConfigDate', 'HKLM:\SOFTWARE\WOW6432Node\SysConfigDate') {
     if (Test-Path -LiteralPath $k) { Add-Finding 'RegKey' 'HIGH' $k 'Silver Fox settings key (Chinese security reports, 2026).' }
   }
@@ -1088,12 +1041,11 @@ function Scan-Services {
     if ($name -match '^(ZyArk|ZyArkFilter)$' -or $img -match 'zyark') { $hit = 'ZyArk driver (abused Baidu anti-rootkit, kills antivirus).' }
     elseif (($name -eq 'ardrv' -or $img -match '\\ardrv\.sys') -and $img -notmatch 'OPSWAT') { $hit = 'ardrv.sys outside OPSWAT folder (abused to kill antivirus).' }
     elseif ($img -match $PersistRegex -and $img -notmatch 'OPSWAT') { $hit = "Service points at malware path: $img" }
-    # Triage (Oct 2026, SSM/SOA lures): a driver loaded straight out of a Temp folder is the antivirus killer.
+    # Triage (SSM/SOA lures): a driver loaded straight out of a Temp folder is the antivirus killer.
     elseif (($name -eq 'EmbeddedDriverService' -or $img -match '(?i)\\Temp\\[^\\]+\.sys"?$') -and -not (Test-ToolDriver $img $name)) { $hit = "Driver loaded from a Temp folder (antivirus killer): $img" }
-    # Opt-in report (Nov 2026, MicroPoint chain renamed Virtual_Linux): service MSDRIVER1005 loads ProgramData\<folder>\Security_Module.dat.
-    # OpenHardwareMonitor / LibreHardwareMonitor (temperature and fan programs) load WinRing0 as WinRing0_1_2_0 from
-    # a Temp\tmpXXXX.tmp file (.NET GetTempFileName); WAZ-6PG72 (Dec 2026) had it removed as an antivirus killer.
-    # LOLDrivers still lists WinRing0 as vulnerable, so it stays a warning there.
+    # MicroPoint chain (renamed Virtual_Linux): service MSDRIVER1005 loads ProgramData\<folder>\Security_Module.dat.
+    # OpenHardwareMonitor / LibreHardwareMonitor load WinRing0 as WinRing0_1_2_0 from a Temp\tmpXXXX.tmp file (.NET
+    # GetTempFileName). LOLDrivers still lists WinRing0 as vulnerable, so it stays a warning there.
     elseif ($img -match '(?i)\\(ProgramData|Users|AppData)\\[^"]*\.(dat|bin|tmp|log|jpg|png|txt)"?$' -and
             -not ($name -eq 'WinRing0_1_2_0' -and $img -match '(?i)\\Temp\\tmp[0-9a-f]{1,8}\.tmp"?$')) { $hit = "Service or driver loaded from a data file (antivirus killer, ValleyRAT MicroPoint chain): $img" }
     elseif ($img.IndexOf("$QuarantineRoot\", [StringComparison]::OrdinalIgnoreCase) -ge 0) { $hit = "Service runs a program from this tool's quarantine (it was moved while running and came back): $img" }
@@ -1104,7 +1056,6 @@ function Scan-Services {
       Add-Finding 'Service' 'HIGH' $name $hit @{ RegPath = $svc.PSPath; Image = $img }
       $u = Get-HideUnit (Get-ImageFile $img); if ($u) { Add-HideUnit $u "service $name loads it" }
     }
-    # A service that launches a script interpreter from a user-writable folder is a common persistence trick.
     elseif ($img -match '(?i)\b(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32)\b' -and
             $img -match '(?i)\\(Users|ProgramData|AppData|Temp|Public)\\') {
       Add-Finding 'Service' 'WARN' $name "Service runs a script interpreter from a user folder: $img" @{ RegPath = $svc.PSPath; Image = $img }
@@ -1117,7 +1068,6 @@ function Scan-Services {
       }
     }
   }
-  # Microsoft's blocklist stops known-bad drivers from loading. Malware or tweak tools may switch it off.
   $ci = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config' -ErrorAction SilentlyContinue
   if ($ci -and $null -ne $ci.VulnerableDriverBlocklistEnable -and $ci.VulnerableDriverBlocklistEnable -eq 0) {
     Add-Finding 'Info' 'WARN' 'Microsoft Vulnerable Driver Blocklist is OFF' 'Turn it on: Windows Security > Device security > Core isolation details > Microsoft Vulnerable Driver Blocklist, then restart.'
@@ -1125,19 +1075,18 @@ function Scan-Services {
   Scan-ServiceHistory
   $drv = Join-Path $env:SystemRoot 'System32\drivers\ZyArk.dat'
   if (Test-Path -LiteralPath $drv) { Add-Finding 'File' 'HIGH' $drv 'ZyArk driver data file.' }
-  # VulcanRAT (Morphisec, Oct 2026) drops its driver as drivers\tp_<tick>.tmp.
+  # VulcanRAT (Morphisec) drops its driver as drivers\tp_<tick>.tmp.
   foreach ($t in Get-ChildItem -LiteralPath "$env:SystemRoot\System32\drivers" -Filter 'tp_*.tmp' -File -Force -ErrorAction SilentlyContinue) {
     Add-Finding 'File' 'WARN' $t.FullName 'Temporary driver file in the Windows drivers folder (VulcanRAT uses this name).'
   }
-  # Huorong (2026): the AV killer sets the firewall to block everything going out, then allows itself.
+  # Huorong: the AV killer sets the firewall to block everything going out, then allows itself.
   foreach ($fp in Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { [string]$_.DefaultOutboundAction -eq 'Block' }) {
     Add-Finding 'Info' 'WARN' "Firewall blocks all outgoing connections ($($fp.Name))" 'Silver Fox does this so antivirus cannot update. Unless you or your IT set it, restore the firewall defaults: Windows Security > Firewall & network protection > Restore firewalls to default.' @{ FwProfile = [string]$fp.Name }
   }
 }
 
-# Windows logs every service install (System event 7045). The antivirus killer is installed from a hiding place
-# hundreds of times and deleted again, so it is missing from the live service list (63WYJ, RA477, YXP2B, PZUKK,
-# 94V6P and UYRPQ opt-in reports, Nov 2026). Any program still on disk goes; a gone one is listed as a warning.
+# Windows logs every service install (System event 7045). The antivirus killer is installed from a hiding place hundreds of
+# times and deleted again, so it is missing from the live service list.
 function Scan-ServiceHistory {
   $since = (Get-Date).AddDays(-60)
   $rx = '(?i)ManageEngine|UEMS|DesktopCentral|Endpoint Central'
@@ -1147,9 +1096,8 @@ function Scan-ServiceHistory {
   if ($env:WAZIP_TEST_SVCEVT) {
     foreach ($x in $env:WAZIP_TEST_SVCEVT -split "`n") { $tt, $tn, $ti = $x -split '\|', 3; $ev += [pscustomobject]@{ Name = $tn; Img = $ti; Time = [datetime]$tt } }
   }
-  # A Windows feature update writes every service again in the same second, the attacker's ManageEngine included, so
-  # Steam, NVIDIA and game anti-cheat services looked installed together with it (WAZ-2VBFB, Dec 2026: 24 false
-  # warnings). A second with 10 or more installs, at least 5 of them not ManageEngine, is that rewrite, not an install.
+  # A Windows feature update writes every service again in the same second, the attacker's ManageEngine included. A second
+  # with 10 or more installs, at least 5 of them not ManageEngine, is that rewrite, not an install.
   $burst = @{}
   foreach ($g in $ev | Group-Object { $_.Time.ToString('yyyy-MM-dd HH:mm:ss') }) {
     if ($g.Count -ge 10 -and @($g.Group | Where-Object { "$($_.Name) $($_.Img)" -notmatch $rx }).Count -ge 5) { $burst[$g.Name] = $true }
@@ -1182,23 +1130,16 @@ function Scan-ServiceHistory {
     if (Test-Path -LiteralPath $p -PathType Leaf) {
       Add-Finding 'File' 'HIGH' $p "Program installed as a service ($($b.Name), $when) from a malware hiding place (Public\Libraries, a folder named with symbols, or a driver with no file extension): antivirus killer."
     } elseif ($b.Last -ge (Get-Date).AddHours(-48) -and $b.Last -gt (Get-LastFixTime)) {
-      # Still being reinstalled in waves while its folder is gone at scan time: the program that drops it is on this
-      # PC and was not found (WAZ-SHR9Y, Nov 2026: four waves in two days, the last six minutes before the scan).
       $script:ActiveKiller = $true
-      # Reinstalled again and again in the last hours: the loader is running now (LLW58, Nov 2026: 1,191 installs in
-      # under two hours, the last one a minute before the scan). Only Safe Mode stops it before it re-drops everything.
+      # Reinstalled in the last hours: the loader is running now, and only Safe Mode stops it before it re-drops everything.
       if ($b.N -ge 5 -and $b.Last -ge (Get-Date).AddHours(-6)) { $script:KillerWaves = $true }
       Add-Finding 'Info' 'HIGH' "Antivirus killer still active: $($b.Name)" "Windows records show $p was installed as a service $when, last on $($b.Last.ToString('yyyy-MM-dd HH:mm')). It deletes itself after each run, and the program that brings it back is still on this PC (not found by this tool). Disconnect the internet, change bank and email passwords from your phone, back up your documents and reinstall Windows. Send the report (type Y) so the program can be found."
     } elseif ($b.Last -le (Get-LastFixTime)) {
-      # Before the last clean-up by this tool: history only, nothing left to remove (AFU, Nov 2026: a cleaned PC kept
-      # a yellow warning that could never go away, and the victim scanned again five times).
       Add-Finding 'Info' 'OLD' "Service installed from a malware hiding place: $($b.Name)" "Windows records show $p was installed as a service $when, before the last clean-up by this tool. The file and the service are gone; this is history only."
     } else {
       Add-Finding 'Info' 'WARN' "Service installed from a malware hiding place: $($b.Name)" "Windows records show $p was installed as a service $when (the antivirus killer of Winos/ValleyRAT). The file is gone now; treat this PC as infected."
     }
   }
-  # Other services installed within a day of the antivirus killer: kept as suspects for the opt-in sample upload
-  # (a driver rewdmaca.sys appeared mid-infection on the WAJJE report PC, Nov 2026, and nothing looked at it).
   if ($script:BadSvcHist.Count) {
     foreach ($e in $script:SvcEvents) {
       $p = Get-ImageFile $e.Img
@@ -1210,7 +1151,6 @@ function Scan-ServiceHistory {
       }
     }
   }
-  # ManageEngine installed within an hour of that service: the attacker's (94V6P, 2F44T/UYRPQ reports, Nov 2026).
   foreach ($b in $script:BadSvcHist) {
     foreach ($t in $meTimes) {
       if ($t -ge $b.First.AddMinutes(-60) -and $t -le $b.Last.AddMinutes(60)) { $script:MeNearBad = "$($b.Name) at $($b.First.ToString('yyyy-MM-dd HH:mm'))"; break }
@@ -1232,7 +1172,6 @@ function Scan-Processes {
     $pp = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue
     Add-Finding 'Process' 'HIGH' "$($pp.ProcessName) (PID $($c.OwningProcess))" "Connected to known attacker server $($c.RemoteAddress):$($c.RemotePort)" @{ Pid = $c.OwningProcess; Path = $pp.Path }
   }
-  # The DNS cache shows which servers this PC looked up recently.
   foreach ($d in Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { $_.Entry -match $C2Domains } | Select-Object -ExpandProperty Entry -Unique) {
     Add-Finding 'Info' 'WARN' "Attacker server looked up: $d" 'This PC contacted a Silver Fox server recently (Kaspersky list). Treat the PC as infected: change passwords from your phone and consider reinstalling Windows.'
   }
@@ -1279,15 +1218,13 @@ function Scan-Persistence {
         Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start of the Overlord / TankRAT remote-control trojan: $v"; continue }
       if ($v -match $UacLoopRegex) { Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start of a program hidden in AppData\Roaming\Microsoft (asks for admin again and again): $v"; Add-UacLoopDir $v; continue }
       if ($v -match $PersistRegex) { Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start: $v"; continue }
-      # A Run entry whose target file is Hidden+System is a strong sign, even with an unknown name.
-      # rundll32 / regsvr32 lines name the real file after the Windows program, so check every path in the line.
+      # rundll32 / regsvr32 lines name the real file after the Windows program.
       foreach ($target in @(Get-CmdPaths $v)) {
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { continue }
         $a = (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue).Attributes
         if (($a -band [IO.FileAttributes]::Hidden) -and ($a -band [IO.FileAttributes]::System)) {
           Add-Finding 'RegValue' 'HIGH' "$k|$n" "Auto-start points at a Hidden+System file: $target"
-          # The file and its running copy go too: with only the Run value removed, the running program wrote it
-          # straight back (WAZ-UU3YY -> P48UF, Nov 2026: c:\windows\resources\themes\explorer.exe and \resources\svchost.exe).
+          # The running copy goes too: with only the Run value removed, the program writes it straight back.
           $hsDetail = "Hidden+System program started by the auto-start entry $n."
           Add-Finding 'File' 'HIGH' $target $hsDetail
           foreach ($pf in @($Findings | Where-Object { $_.Kind -eq 'File' -and "$($_.Target)" -ieq $target -and $_.Severity -ne 'HIGH' })) { $pf.Severity = 'HIGH'; $pf.Detail = $hsDetail }
@@ -1301,11 +1238,9 @@ function Scan-Persistence {
   }
   foreach ($t in Get-WazTasks) {
     $txt = $t.Txt
-    # Victim PC (Nov 2026): a root task named like Windows Update starts the Toolkit.exe sideload from AppData\Local.
     if ($t.TaskName -ieq 'WindowsUpdateSync' -and $t.TaskPath -eq '\' -and $txt -match '(?i)\\AppData\\Local\\|%LOCALAPPDATA%') {
       Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Fake Windows Update task that starts malware from AppData\Local: $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
-    # rundll32 / regsvr32 loading a DLL from a user or data folder (WAZ-EU5BG, Nov 2026: task \MicrosoftTokenBroker ran
-    # rundll32 <AppData\Local\{GUID}>\QtsVFS.dll,VFS_Initialize and brought the loader back after every clean-up).
+    # The loader's task \MicrosoftTokenBroker runs rundll32 <AppData\Local\{GUID}>\QtsVFS.dll,VFS_Initialize.
     if ($txt -notmatch $PersistRegex -and $txt -notmatch '(?i)ManageEngine|IP-guard' -and $txt -match '(?i)\b(rundll32|regsvr32)(\.exe)?\b') {
       $dlls = @(Get-CmdPaths $txt | Where-Object { $_ -match '(?i)\.(dll|ocx|cpl|dat|tmp)$' -and $_ -match '(?i)\\(AppData|Temp|ProgramData|Users\\Public)\\' })
       $bad = @($dlls | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) -or -not (Test-MicrosoftSigned $_) })
@@ -1316,8 +1251,8 @@ function Scan-Persistence {
     if ($t.TaskName -match '^ovd_[0-9a-f]{8}$' -and $txt -notmatch $PersistRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Overlord RAT task: $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
     if ($txt -match $UacLoopRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Scheduled task runs a program hidden in AppData\Roaming\Microsoft (asks for admin again and again): $txt" @{ Path = $t.TaskPath; Name = $t.TaskName }; Add-UacLoopDir $txt }
     if ($txt -match $PersistRegex) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Scheduled task: $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
-    # VulcanRAT (Morphisec via 2-Spyware, Oct 2026) hides as a fake Windows update task that runs vulkaninfo.
-    # Chinese reports (2026) and Elastic TCLBANKER: task names that copy Edge, WMI or runtime updaters.
+    # VulcanRAT (Morphisec via 2-Spyware) hides as a fake Windows update task that runs vulkaninfo.
+    # Chinese reports and Elastic TCLBANKER: task names that copy Edge, WMI or runtime updaters.
     if ($txt -notmatch $PersistRegex -and (($t.TaskPath -match '(?i)\\Microsoft\\Windows\\AppID\\$' -and $t.TaskName -match '^MicrosoftEdgeUpdateTaskUA') -or $t.TaskName -match '^(WindowsPowerShell\.WbemScripting\.WindowsData|RuntimeOptimizeService)$')) {
       Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Fake system task (Silver Fox): $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
     if ($txt -notmatch $PersistRegex -and ($t.TaskName -match '^USOPrivate( Kit)?$' -or $txt -match '(?i)\\Common Files\\vulkaninfo')) { Add-Finding 'Task' 'HIGH' "$($t.TaskPath)$($t.TaskName)" "Fake Windows update task (VulcanRAT): $txt" @{ Path = $t.TaskPath; Name = $t.TaskName } }
@@ -1335,29 +1270,27 @@ function Scan-Persistence {
   if ($hook -or (Test-Path -LiteralPath (Join-Path $oem 'XRSBackupData'))) {
     Add-Finding 'WinRE' 'HIGH' $oem 'Overlord RAT hook in the recovery folder: "Reset this PC" would reinstall the RAT.' @{ Bats = @($hook | ForEach-Object { $_.Name }) }
   }
-  # Microsoft (Mar 2026): the WhatsApp VBS dropper's reg add leaves a junk key that Windows never creates.
+  # Microsoft: the WhatsApp VBS dropper's reg add leaves a junk key that Windows never creates.
   if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Win') { Add-Finding 'RegKey' 'HIGH' 'HKLM:\SOFTWARE\Microsoft\Win' 'Junk registry key left by the WhatsApp VBS dropper (Microsoft, Mar 2026).' }
   foreach ($v in 'vulkaninfo-64.exe', 'vulkan-1.bin', 'vulkan-1.dll') {
     $p = Join-Path $env:CommonProgramFiles $v
     if (Test-Path -LiteralPath $p) { Add-Finding 'File' 'HIGH' $p 'VulcanRAT sideloading file in Common Files (WhatsApp Statement.exe lure).' }
   }
-  # CloudSEK (Dec 2025): the loader switches off Windows Update so the PC stops getting fixes.
+  # CloudSEK: the loader switches off Windows Update so the PC stops getting fixes.
   if ((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv' -ErrorAction SilentlyContinue).Start -eq 4) {
     Add-Finding 'Info' 'WARN' 'Windows Update is disabled' 'Silver Fox switches off Windows Update. Unless you did this yourself, turn it back on: services.msc > Windows Update > Startup type Manual.'
     $script:WuOff = $true
   }
   Scan-AntivirusOff
-  # ABCDoor (Kaspersky, Apr 2026) runs at logon through UserInitMprLogonScript and keeps settings in Software\CarEmu.
+  # ABCDoor (Kaspersky) runs at logon through UserInitMprLogonScript and keeps settings in Software\CarEmu.
   foreach ($hive in Get-UserHives) {
     $logon = [string](Get-ItemProperty -LiteralPath "$hive\Environment" -ErrorAction SilentlyContinue).UserInitMprLogonScript
     if ($logon) {
-      # A script in Public, ProgramData, Temp or AppData is not something an IT team sets up (WAZ-DYTEK, Nov 2026:
-      # C:\Users\Public\Documents\1.bat, the WhatsApp VBS campaign's folder).
       $userDir = $logon -match '(?i)\\Users\\Public\\|\\ProgramData\\|\\Temp\\|\\AppData\\'
       $sev = if ($logon -match $PersistRegex -or $userDir) { 'HIGH' } else { 'WARN' }
       Add-Finding 'RegValue' $sev "$hive\Environment|UserInitMprLogonScript" "Logon script runs at every sign-in: $logon"
       $lf = Get-ImageFile $logon
-      # cmd.exe /c start "" "<AppData>\x.exe" (WAZ-V8NC2, Nov 2026): the program it starts is the target, never cmd.exe.
+      # cmd.exe /c start "" "<AppData>\x.exe": the program it starts is the target, never cmd.exe.
       if ($lf -and $lf.StartsWith($env:SystemRoot, [StringComparison]::OrdinalIgnoreCase)) {
         $lf = @([regex]::Matches($logon, '(?i)[A-Z]:\\[^"*?<>|]+?\.(exe|bat|cmd|vbs|vbe|js|ps1|dll)\b') | ForEach-Object { $_.Value } |
           Where-Object { -not $_.StartsWith($env:SystemRoot, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1)[0]
@@ -1369,8 +1302,8 @@ function Scan-Persistence {
       }
     }
     if (Test-Path -LiteralPath "$hive\Software\CarEmu") { Add-Finding 'RegKey' 'HIGH' "$hive\Software\CarEmu" 'ABCDoor backdoor settings (Silver Fox).' }
-    # Triage (Oct 2026, MicroPoint chain): a per-user CLSID with Shell\Manage\command runs the malware elevated
-    # through explorer.exe shell:::{GUID}, skipping the admin prompt.
+    # MicroPoint chain (Triage): a per-user CLSID with Shell\Manage\command runs the malware elevated through explorer.exe
+    # shell:::{GUID}, skipping the admin prompt.
     foreach ($c in Get-ChildItem -LiteralPath "$hive\Software\Classes\CLSID" -ErrorAction SilentlyContinue) {
       $cmd = Get-Item -LiteralPath "$($c.PSPath)\Shell\Manage\command" -ErrorAction SilentlyContinue
       if (-not $cmd) { continue }
@@ -1380,7 +1313,7 @@ function Scan-Persistence {
       }
     }
   }
-  # Fixed paths from Triage, Kaspersky, Sekoia and Chinese reports (Oct 2026).
+  # Fixed paths from Triage, Kaspersky, Sekoia and Chinese reports.
   $fixed = [ordered]@{
     "$env:ProgramData\MicroPoint" = 'ValleyRAT install folder (LHDN/tax lures, Oct 2026).'
     "$env:ProgramData\WindowsData" = 'Silver Fox work folder (ThreatBook / QiAnXin reports).'
@@ -1392,7 +1325,7 @@ function Scan-Persistence {
     "$env:SystemDrive\WhatsAppBackup\WhatsAppData.zip" = 'Stolen WhatsApp data packed for upload (Sekoia, Malaysia).'
   }
   foreach ($p in $fixed.Keys) { if (Test-Path -LiteralPath $p) { Add-Finding 'File' 'HIGH' $p $fixed[$p] } }
-  # The MicroPoint chain also installs under other ProgramData names (Virtual_Linux, opt-in report Nov 2026): match its files instead.
+  # The MicroPoint chain also installs under other ProgramData names (Virtual_Linux).
   foreach ($d in Get-ChildItem -LiteralPath $env:ProgramData -Directory -Force -ErrorAction SilentlyContinue) {
     if ($d.FullName -eq "$env:ProgramData\MicroPoint") { continue }
     $marks = @('WinCombo.exe', 'Security_Module.dat', 'EraseCode.dat', 'magic_xe_core.dll' | Where-Object { Test-Path -LiteralPath (Join-Path $d.FullName $_) })
@@ -1407,8 +1340,8 @@ function Scan-Persistence {
     if (Test-Path -LiteralPath $el) { Add-Finding 'File' 'HIGH' $el 'ABCDoor error log.' }
     $wh = Join-Path $u.FullName 'AppData\Local\Toolkit\winhttp.dll'
     if (Test-Path -LiteralPath $wh) { Add-Finding 'File' 'HIGH' $wh 'Fake winhttp.dll (ValleyRAT, LHDN/Open_to_view ISO lures).' }
-    # Victim PC (Nov 2026): the attacker's ManageEngine installer kit hidden in Windows' own Caches folder,
-    # which normally holds only cversions*.db files. DCAgentServerInfo.json names the attacker's server.
+    # Windows' own Caches folder normally holds only cversions*.db files; the attacker's ManageEngine installer kit hides
+    # there. Its DCAgentServerInfo.json names the attacker's server.
     $cache = Join-Path $u.FullName 'AppData\Local\Microsoft\Windows\Caches'
     foreach ($kit in @(Get-ChildItem -LiteralPath $cache -Recurse -Depth 1 -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(UEMSAgent\.msi|DCAgentServerInfo\.json)$' })) {
       $tgt = if ($kit.DirectoryName -ieq $cache) { $kit.FullName } else { $kit.DirectoryName }
@@ -1417,19 +1350,15 @@ function Scan-Persistence {
       try { $ip = [string](Get-Content -Raw -LiteralPath $js -ErrorAction Stop | ConvertFrom-Json).ServerInfoProps.SERVERIPADDRESS; if ($ip) { $srv = " Its server: $ip." } } catch {}
       Add-Finding 'File' 'HIGH' $tgt "ManageEngine installer kit hidden in the Windows Caches folder (WhatsApp ManageEngine campaign).$srv"
     }
-    # WAZ-D5JY2/WLSQP/MHLSA (Dec 2026): Winos hid iexplorer.exe, winlogin.exe and a Hidden+System acrotrays.exe in a fake
-    # Kaspersky folder in Roaming. Real Kaspersky installs under Program Files and ProgramData, never in a user's Roaming.
     $fk = Join-Path $u.FullName 'AppData\Roaming\Kaspersky Total Security'
     if (Test-Path -LiteralPath $fk) { Add-Finding 'File' 'HIGH' $fk 'Fake Kaspersky folder in AppData\Roaming where Winos hides its programs (real Kaspersky never installs here).' }
-    # Victim photos (Dec 2026): signed Krita (K Desktop Environment e.V.) in AppData\Roaming\Microsoft\Krita asks for admin
-    # again and again until the user presses Yes. Real Krita installs under Program Files, never here.
     $kr = Join-Path $u.FullName 'AppData\Roaming\Microsoft\Krita'
     if (Test-Path -LiteralPath $kr) { Add-Finding 'File' 'HIGH' $kr 'Fake Krita folder in AppData\Roaming\Microsoft: malware uses this signed drawing program to ask for admin again and again (real Krita installs in Program Files).' }
     $wl = Join-Path $u.FullName 'AppData\Local\Temp\whatsapp_backup.lock'
     if (Test-Path -LiteralPath $wl) { Add-Finding 'File' 'HIGH' $wl 'Marker left while stealing WhatsApp data (Sekoia, Malaysia).' }
   }
-  # Public\Libraries holds only library shortcuts; any folder with files in it, and any ProgramData folder named
-  # with symbols, is the Winos/ValleyRAT hiding place (PZUKK, 94V6P, 63WYJ, RA477, YXP2B reports, Nov 2026).
+  # Public\Libraries holds only library shortcuts; any folder with files in it, and any ProgramData folder named with
+  # symbols, is the Winos/ValleyRAT hiding place.
   foreach ($d in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users\Public\Libraries" -Directory -Force -ErrorAction SilentlyContinue) +
                  @(Get-ChildItem -LiteralPath $env:ProgramData -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $SymNameRegex }) +
                  @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users\Public" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $PubSymRegex })) {
@@ -1454,12 +1383,11 @@ function Scan-Persistence {
   }
 }
 
-# C:\Windows\Resources holds themes only. A hidden program there, or one named like a Windows program, is a dropper
-# copy that a Run value starts (WAZ-UU3YY -> NTANF, Nov 2026: themes\explorer.exe and svchost.exe stayed after the
-# Run values were cleaned). Add-Finding already skips Microsoft-signed files under Windows.
+# C:\Windows\Resources holds themes only. A hidden program there, or one named like a Windows program, is a dropper copy
+# that a Run value starts.
 function Scan-WindowsResources {
   $root = Join-Path $env:SystemRoot 'Resources'
-  foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '(?i)^\.(exe|dll|scr|com|pif)$' })) {
+  foreach ($f in @(Get-TreeFiles $root | Where-Object { $_.Extension -match '(?i)^\.(exe|dll|scr|com|pif)$' })) {
     $hidden = ($f.Attributes -band [IO.FileAttributes]::Hidden) -or ($f.Attributes -band [IO.FileAttributes]::System)
     if (-not $hidden -and $f.Name -notmatch '(?i)^(explorer|svchost|spoolsv|lsass|csrss|winlogon|services|smss|taskhost\w*|conhost|dllhost|rundll32)\.exe$') { continue }
     Add-Finding 'File' 'HIGH' $f.FullName 'Program hidden in C:\Windows\Resources (only themes belong there): a copy of malware that starts itself again.'
@@ -1469,12 +1397,8 @@ function Scan-WindowsResources {
   }
 }
 
-# No antivirus switched on (WAZ-LD2EW, Nov 2026: Defender was off and nothing else was registered). Security Center
-# lists every antivirus with a state; bits 12-15 of productState are 1 when real-time protection is on. Windows Server
-# has no Security Center, and Safe Mode does not start it, so both skip the check. AFU (WAZ-YCZFN, Dec 2026): on a
-# personal PC Y switches Defender's real-time protection back on (HIGH Tidy, like the admin prompt); office PCs keep
-# a warning, since company IT may run another antivirus. A PC without the Defender service gets the repair instead.
-# Windows Server stays a warning too (Server 2025 reports Defender off through Security Center; servers often run so).
+# Security Center lists every antivirus with a state; bits 12-15 of productState are 1 when real-time protection is on.
+# Windows Server has none (Server 2025 has, and reports Defender off), and Safe Mode does not start it.
 function Scan-AntivirusOff {
   Scan-DefenderPolicyOff
   Scan-IfeoHijack
@@ -1487,8 +1411,7 @@ function Scan-AntivirusOff {
   } else {
     try { $av = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop) } catch {}
   }
-  # WAZ-LD2EW screenshot: Windows Security said "No action needed" while the Defender service was not running
-  # (last scan and last update "Not available"). Security Center still counted it as on, so check the service too.
+  # Security Center still counts Defender as on while its service is not running, so check the service too.
   $wdState = if ($env:WAZIP_TEST_WINDEFEND) { $env:WAZIP_TEST_WINDEFEND -replace '^missing$', '' } else { [string](Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status }
   $wdDead = $wdState -ne 'Running'
   $on = @($av | Where-Object { $_ -and (([int]$_.productState -shr 12) -band 0xF) -eq 1 -and -not ($wdDead -and $_.displayName -match '(?i)Windows Defender|Microsoft Defender') })
@@ -1502,20 +1425,15 @@ function Scan-AntivirusOff {
     } else {
       Add-Finding 'Info' 'WARN' 'No antivirus is switched on' "$avWhy Turn it back on: Windows Security > Virus & threat protection > Manage settings > Real-time protection: On, then run a Full scan."
     }
-    # No Defender service at all (WAZ-EM38E, Nov 2026: Windows 10 1703 with Update off): nothing to switch on.
-    # The end of the run offers a Windows repair that puts Defender back.
     if (-not $wdState) { $script:DefMissing = $true }
   }
 }
 
-# WAZ-LD2EW (Nov 2026): Image File Execution Options gave MsMpEng.exe, SecurityHealthService.exe and
-# SecurityHealthSystray.exe a "Debugger" of systray.exe, so Windows ran systray.exe instead and Defender never started
-# (sc start WinDefend: error 577). A debugger on a security program is never legitimate: HIGH, removed by -Fix.
-# On other programs it can be a real tool (Process Explorer replaces Task Manager this way), so only a warning.
+# Windows runs the Image File Execution Options "Debugger" instead of the program: with one on MsMpEng.exe, Defender never
+# starts (error 577). On other programs it can be a real tool (Process Explorer replaces Task Manager this way).
 $IfeoSecurity = @('MsMpEng.exe', 'MpCmdRun.exe', 'NisSrv.exe', 'MpDefenderCoreService.exe', 'MsSense.exe', 'SecurityHealthService.exe',
   'SecurityHealthSystray.exe', 'SecHealthUI.exe', 'smartscreen.exe', 'MRT.exe')
 # Windows shares this key between the 64-bit and 32-bit views, so the WOW6432Node path lists the same entries again.
-# Report each once: the second copy failed to remove with "Property Debugger does not exist" (WAZ-7A6VM, WAZ-69ZDX Dec 2026).
 function Scan-IfeoHijack {
   $seen = @{}
   foreach ($root in 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options',
@@ -1536,11 +1454,8 @@ function Scan-IfeoHijack {
   }
 }
 
-# AFU (24/12/2026): a victim kept getting a black 'Administrator: C:\WINDOWS\system32\cleanmgr.exe' window after clean-up.
-# Windows' SilentCleanup task runs %windir%\system32\cleanmgr.exe as admin without asking. Malware takes it over two more
-# ways besides the IFEO debugger: a 'windir' or 'systemroot' value in the user's own environment (the task then starts
-# whatever that value names) and a SilentProcessExit monitor (a program started every time cleanmgr.exe closes).
-# Windows never puts windir or systemroot in a user's environment, so both are HIGH and removed by -Fix.
+# Windows' SilentCleanup task runs %windir%\system32\cleanmgr.exe as admin without asking. A 'windir' or 'systemroot' value
+# in the user's own environment (Windows never puts one there) or a SilentProcessExit monitor on cleanmgr.exe takes it over.
 function Scan-CleanmgrHijack {
   foreach ($hive in Get-UserHives) {
     $env1 = Get-ItemProperty -LiteralPath "$hive\Environment" -ErrorAction SilentlyContinue
@@ -1566,9 +1481,7 @@ function Scan-CleanmgrHijack {
 }
 
 function Scan-DefenderPolicyOff {
-  # WAZ-LD2EW (Nov 2026): DisableAntiSpyware plus five Real-Time Protection "Disable*" policies kept Defender's
-  # service stopped, so a full scan sat at 0 files. AFU: -Fix removes them (a .reg copy lets -Restore put them back).
-  # Office PCs keep them as a warning, since company IT may set them for another antivirus.
+  # DisableAntiSpyware and the Real-Time Protection "Disable*" policies keep Defender's service stopped.
   $pk = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
   $off = @()
   foreach ($k in $pk, "$pk\Real-Time Protection") {
@@ -1589,11 +1502,10 @@ function Scan-DefenderPolicyOff {
   }
 }
 
-# The malware tells Windows Defender to ignore svchost.exe/QtsUpdater.exe, so antivirus scans come back clean.
 function Scan-DefenderExclusions {
   $policy = @{}
   $mp = if ($env:WAZIP_TEST_MPFAIL) { $null } else { try { Get-MpPreference -ErrorAction Stop } catch { $null } }
-  # Get-MpPreference fails on some PCs (0x800106ba in 5 of 7 opt-in reports, Nov 2026): read the exclusions from the registry.
+  # Get-MpPreference fails on some PCs (0x800106ba): read the exclusions from the registry.
   if (-not $mp) {
     $ek = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions'
     try {
@@ -1602,10 +1514,9 @@ function Scan-DefenderExclusions {
       $mp = [pscustomobject]@{ ExclusionPath = $ep; ExclusionProcess = $ex }
     } catch { Add-StepError "Windows Defender exclusions: $($_.Exception.Message)" }
   }
-  # Huorong (2026): the AV killer excludes every drive. Build machines often skip C:\ and D:\, so it takes three
-  # drives, or the system drive together with cmd/powershell/wscript, before it counts.
+  # Huorong: the AV killer excludes every drive. Build machines often skip C:\ and D:\, so it takes three drives, or the
+  # system drive together with cmd/powershell/wscript, before it counts.
   $driveRx = '^[A-Za-z]:\\?$'
-  # Test runners keep their own exclusions (whole drives), or every later scan would be slowed by Defender.
   $keepExcl = @("$env:WAZIP_TEST_KEEP_EXCL" -split ';' | Where-Object { $_ })
   $pk = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths'
   $pnames = if (Test-Path -LiteralPath $pk) { @((Get-Item -LiteralPath $pk).GetValueNames()) } else { @() }
@@ -1630,7 +1541,6 @@ function Scan-DefenderExclusions {
       Add-Finding 'DefExcl' 'HIGH' "Process|$v" 'Windows Defender told to ignore this program (malware hiding from antivirus).' @{ Type = 'Process'; Value = $v }
     }
   }
-  # Windows' own script runners excluded too ($lolExcl) means the user-folder exclusion is the malware's, not the owner's.
   foreach ($v in @($mp.ExclusionPath) | Where-Object { $_ -and -not $policy[$_] }) {
     if ($v -match '(?i)\\AppData\\Roaming\\Microsoft\\Update' -or $v -match $PersistRegex -or $v -match $ExclPathBadRegex) {
       Add-Finding 'DefExcl' 'HIGH' "Path|$v" 'Windows Defender told to ignore this folder (malware hiding from antivirus).' @{ Type = 'Path'; Value = $v }
@@ -1642,8 +1552,6 @@ function Scan-DefenderExclusions {
       Add-Finding 'DefExcl' 'WARN' "Path|$v" 'Windows Defender skips this user folder. Remove the exclusion unless you added it yourself.' @{ Type = 'Path'; Value = $v }
     }
   }
-  # AFU (Dec 2026): every other exclusion goes too, so the PC is safe right after the clean-up: Defender checks
-  # everything again. Not proof of malware (Tidy); an office PC keeps them as a warning for its IT. -Restore puts them back.
   $sweepSev = if ($Owner -eq 'Office') { 'WARN' } else { 'HIGH' }
   foreach ($pair in @(@('Process', $mp.ExclusionProcess), @('Path', $mp.ExclusionPath), @('Extension', $mp.ExclusionExtension), @('IpAddress', $mp.ExclusionIpAddress))) {
     foreach ($v in @($pair[1]) | Where-Object { $_ -and -not $policy[$_] -and $keepExcl -notcontains $_ }) {
@@ -1654,11 +1562,8 @@ function Scan-DefenderExclusions {
       Add-Finding 'DefExcl' $sweepSev $t "Windows Defender told to skip this $($pair[0].ToLower()).$crack This tool removes every exclusion so Defender checks the whole PC again (-Restore puts it back)." @{ Type = $pair[0]; Value = $v; Tidy = $true; Sweep = $true }
     }
   }
-  # Look inside every excluded folder (victim report, Nov 2026: AppData\Local\Microsoft\Windows\Caches and
-  # AppData\Local\Toolkit were excluded). Known malware anywhere is HIGH; in a user folder, an unsigned
-  # program or any script is HIGH too and goes to quarantine with -Fix. Drive roots and Windows are skipped.
-  # Wildcards (C:\DeviceHub_*, ...\Local\*_*\Rainmeter.dll) and Windows\Temp or the SYSTEM profile are checked too:
-  # the BCMF9 kit hid there (Nov 2026). Only Windows itself, System32, SysWOW64 and WinSxS are too big and are skipped.
+  # Kits hide behind wildcard exclusions (C:\DeviceHub_*, ...\Local\*_*\Rainmeter.dll), in Windows\Temp and in the SYSTEM
+  # profile. Only Windows itself, System32, SysWOW64 and WinSxS are too big to look into.
   $winBig = '(?i)^' + [regex]::Escape($env:windir) + '(\\(System32|SysWOW64|WinSxS))?$'
   foreach ($v in @($mp.ExclusionPath) + @($pnames) | Where-Object { $_ } | Sort-Object -Unique) {
     $dir = [Environment]::ExpandEnvironmentVariables($v).TrimEnd('\')
@@ -1679,8 +1584,6 @@ function Scan-DefenderExclusions {
       $ioc = Get-Ioc $f
       if ($ioc -and $ioc.Bad) { Add-Finding 'File' 'HIGH' $f.FullName "Known malware ($($ioc.Name)) in a folder Windows Defender was told to ignore."; $sus += $f; continue }
       if (-not $user) { continue }
-      # This tool itself: run.ps1 saves it as Temp\waz-<8 hex>.ps1 and never deletes it, so a Temp exclusion made it
-      # quarantine its own running copy (WAZ-D25G9). Skipped only when it carries the tool's own header.
       if ($f.Extension -eq '.ps1' -and ($f.FullName -eq $PSCommandPath -or $f.Name -match '(?i)^waz-[0-9a-f]{8}\.ps1$') -and
         ((@(Get-Content -LiteralPath $f.FullName -TotalCount 4 -ErrorAction SilentlyContinue) -join ' ') -match 'WA-ZIP Cleaner: scan and clean')) { continue }
       $script = $f.Extension -match '(?i)^\.(vbs|vbe|js|jse|wsf|ps1|bat|cmd|hta)$'
@@ -1697,8 +1600,6 @@ function Scan-DefenderExclusions {
       $f0.Detail += " It holds $($files.Count) program file(s), none flagged."
     }
   }
-  # Programs Defender ignores by name: a running copy that is not signed and sits in a user-writable folder, or carries
-  # a kit name, is checked here because Defender will not look at it.
   $exNames = @(@($mp.ExclusionProcess) | Where-Object { $_ } | Sort-Object -Unique)
   if ($exNames) {
     foreach ($pr in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
@@ -1710,7 +1611,6 @@ function Scan-DefenderExclusions {
       if (-not $m -or (Test-MicrosoftSigned $exe)) { continue }
       $fi = Get-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
       $ioc = if ($fi) { Get-Ioc $fi }
-      # A wildcard alone is not a kit name: "*" or "<folder>\*" matches every program (WAZ-WTM7R).
       $kitName = ((Split-Path $m -Leaf) -notmatch '[*?]' -and (Split-Path $m -Leaf) -match $ExclProcBadRegex) -or $leaf -match $ExclProcBadRegex
       $userDir = $exe -match '(?i)\\(Users|ProgramData|Temp)\\|\\systemprofile\\'
       $unsigned = (Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction SilentlyContinue).Status -ne 'Valid'
@@ -1725,7 +1625,6 @@ function Scan-DefenderExclusions {
 
 # Defender often catches the disk image inside a lure ZIP while Explorer unpacks it to Temp
 # (<guid>_<name>.zip.<n>\4.img), so the ZIP itself stays behind in Downloads or WhatsApp's folder.
-# Find that ZIP by name so -Fix quarantines it and the opt-in report carries its hash (report, Nov 2026).
 function Find-DefenderLureZip($pairs) {
   $want = [ordered]@{}
   foreach ($pr in $pairs) {
@@ -1748,11 +1647,8 @@ function Find-DefenderLureZip($pairs) {
   }
 }
 
-# Defender's own log keeps what it found, when it was switched off and which exclusions were added,
-# even after the malware removed its exclusions again. Only events since the last clean-up count.
-# A program started at logon from C:\Users\Public, or from the folder of a file Defender caught. WAZ-HC5MR (Dec 2026):
-# Defender removed C:\Users\Public\Qt5Core.dll, but the loader svchostsr.exe and its Run value RunApp stayed, and
-# "Qt5Core.dll was not found" popped up after every restart. 69ZDX and 7A6VM had the same Run value and it was missed.
+# Defender can remove a DLL (C:\Users\Public\Qt5Core.dll) and leave its loader (svchostsr.exe) and Run value behind:
+# "Qt5Core.dll was not found" then pops up after every restart.
 function Scan-LeftLoaders {
   $starts = @()
   $keys = @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce',
@@ -1769,7 +1665,6 @@ function Scan-LeftLoaders {
   $pub = "$env:SystemDrive\Users\Public\"
   foreach ($st in $starts) {
     foreach ($p in @(Get-CmdPaths $st.Cmd)) {
-      # 69ZDX: the value was written as C:\\Users\Public\svchostsr.exe.
       $p = $p -replace '\\{2,}', '\'
       if ($p -notmatch '(?i)\.(exe|dll|scr|bat|cmd|vbs|js|ps1|com)$' -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
       $why = $null
@@ -1788,6 +1683,7 @@ function Scan-LeftLoaders {
     }
   }
 }
+# Defender's own log still shows which exclusions were added after the malware removed them again.
 function Scan-DefenderHistory {
   $ev = @(try { Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117, 5001, 5007; StartTime = $HistorySince } -MaxEvents 500 -ErrorAction Stop } catch { })
   $det = [ordered]@{}; $rtp = @(); $defPaths = @()
@@ -1807,9 +1703,8 @@ function Scan-DefenderHistory {
     $d = $r.D; $when = $r.When
     if ($r.Id -in 1116, 1117) {
       $t = $d['Threat Name']; if (-not $t) { continue }
-      # Defender flagging this tool's own quarantine copy is not a new infection. It kept a cleaned PC showing a red
-      # trojan warning, and the victim scanned again five times (WAZ-74CAK, Nov 2026). The same event can also list a
-      # live copy elsewhere (D:\CtxMUi.dll, WAZ-2JS5E), so drop only the quarantine copy and paths already gone.
+      # Defender also flags this tool's own quarantine copy, and the same event can list a live copy elsewhere, so drop only the
+      # quarantine copy and paths already gone.
       if ($d['Path'] -and $d['Path'].IndexOf("$QuarantineRoot\", [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         $live = @(foreach ($one in @($d['Path'] -split ';')) {
           $lp = $one.Trim() -replace '^\w+:_', ''
@@ -1819,7 +1714,6 @@ function Scan-DefenderHistory {
         $d['Path'] = $live -join '; '
       }
       if (-not $det.Contains($t)) { $det[$t] = @{ Count = 0; Last = $when; Path = ($d['Path'] -replace '^\w+:_', ''); LureOnly = $true } }
-      # Only the lure itself (a disk image, or a file still inside a ZIP/RAR): Defender stopped it before it opened.
       $lp = @("$($d['Path'])" -split ';' | ForEach-Object { ($_.Trim() -replace '^\w+:_', '') } | Where-Object { $_ })
       if (-not $lp.Count -or @($lp | Where-Object { -not ($_ -match '(?i)\.(vhdx?|iso|img)$' -or $_ -match '(?i)\.(zip|rar|7z)->') }).Count) { $det[$t].LureOnly = $false }
       $det[$t].Count++
@@ -1832,7 +1726,6 @@ function Scan-DefenderHistory {
     }
   }
   foreach ($t in $det.Keys) {
-    # History, not a warning: the red "format the PC" advice sent one user back to scan four times (WAZ-TYM3F, Nov 2026).
     if ($det[$t].LureOnly) {
       Add-Finding 'Info' 'OLD' "Windows Defender blocked a WhatsApp lure file before it opened ($t, $($det[$t].Last))" "Nothing ran: Defender removed $($det[$t].Path)"
       continue
@@ -1840,7 +1733,6 @@ function Scan-DefenderHistory {
     Add-Finding 'Info' 'WARN' "Defender detected: $t" "Windows Defender found this $($det[$t].Count) time(s), last on $($det[$t].Last): $($det[$t].Path)"
   }
   Find-DefenderLureZip $defPaths
-  # Folders Defender caught a file in, for Scan-LeftLoaders.
   $script:DefDirs = @(foreach ($dp in $defPaths) { foreach ($one in @(([string]$dp[1]) -split ';')) {
     $one = $one.Trim() -replace '^\w+:_', ''
     if ($one -match '^[A-Za-z]:\\' -and $one -notmatch '->') { Split-Path $one -Parent }
@@ -1855,7 +1747,7 @@ function Scan-DefenderHistory {
 }
 
 # Windows remembers which programs ran (Program Compatibility Assistant list on Windows 11, and
-# Prefetch), even when the file is gone. A known malware name there means it ran on this PC.
+# Prefetch), even when the file is gone.
 function Test-MalwareRun([string]$path) {
   $leaf = Split-Path $path -Leaf
   $path -match $PersistRegex -or $path -match $StageRegex -or $leaf -match $ExeLureRegex -or $leaf -match $LureRegex -or
@@ -1885,20 +1777,19 @@ function Scan-RanPrograms {
 
 function Scan-Files {
   # ProgramData is walked one level down so Docker's Windows container layers (docker\windowsfilter,
-  # tens of thousands of copied Windows files) are skipped. Top-level files are still checked.
+  # tens of thousands of copied Windows files) are skipped.
   $roots = @(Get-ChildItem -LiteralPath $env:ProgramData -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'docker' } | ForEach-Object { $_.FullName })
   $roots += "$env:ProgramData\docker\config", "$env:SystemDrive\Users\Public", "$env:SystemRoot\Temp", "$env:SystemRoot\Tasks"
   foreach ($u in Get-ChildItem "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue) {
     $roots += 'Downloads', 'Desktop', 'Documents', 'AppData\Roaming', 'AppData\Local\Temp', 'AppData\Local\Packages', 'AppData\Local\Toolkit',
                  'AppData\Local\Microsoft\Windows\Explorer', 'AppData\Local\Overlord' |
       ForEach-Object { Join-Path $u.FullName $_ }
-    # Victim report (2 Nov 2026): a sideload pair hidden in AppData\Local\<16 random hex characters>.
+    # A sideload pair hides in AppData\Local\<16 random hex characters>.
     $roots += @(Get-ChildItem -LiteralPath (Join-Path $u.FullName 'AppData\Local') -Directory -Force -ErrorAction SilentlyContinue |
       Where-Object { $_.Name -cmatch '^[0-9A-F]{16}$' -or $_.Name -match '(?i)^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$' } | ForEach-Object { $_.FullName })
   }
   $exts = '\.(zip|rar|7z|vhd|vhdx|img|iso|dll|exe|scr|dat|cnf|sys|tar|vbs|vbe|js|wsf|lnk|msi|mst|key)$|^DCAgentServerInfo\.json$|^UX64$'
   $wsh = New-Object -ComObject WScript.Shell
-  # WAZIP_TIMING=1 prints how long each folder takes (used to find slow folders on CI and real PCs).
   $live = @($roots | Where-Object { Test-Path -LiteralPath $_ }); $ri = 0
   foreach ($r in $live) {
     Set-Prog ($ri / [Math]::Max(1, $live.Count)) ($r -replace '^[A-Za-z]:\\Users\\[^\\]+\\', '' -replace '^[A-Za-z]:\\', ''); $ri++
@@ -1911,27 +1802,26 @@ function Scan-Files {
         if ($ioc -and $ioc.Bad) { Add-Finding 'File' 'HIGH' $f.FullName "Known malware: $($ioc.Name)"; return }
         if ($ioc -and -not $ioc.Bad -and $f.FullName -notmatch [regex]::Escape($ioc.Vendor)) {
           Add-Finding 'File' 'HIGH' $f.FullName "Legit file abused by malware, in wrong place: $($ioc.Name)"; return }
-        # SORVEPOTEL (Trend Micro, Oct 2025): a shortcut named like a document that runs hidden
+        # SORVEPOTEL (Trend Micro): a shortcut named like a document that runs hidden
         # cmd/PowerShell to download the next stage.
         if ($f.Extension -ieq '.lnk') {
           $l = try { $wsh.CreateShortcut($f.FullName) } catch { $null }
           if ($l -and $l.TargetPath -match '(?i)\\(cmd|powershell|pwsh|mshta|wscript|cscript)\.exe$' -and
               $l.Arguments -match '(?i)(-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{20,}|for\s+%{1,2}\w+\s+in|DownloadString|\bIEX\b|https?://(?!(localhost|127\.0\.0\.1)[:/]))') {
-            # A link to this PC's own address (V-Ray Swarm UI: start http://localhost:24267) downloads nothing (WAZ-WTM7R).
             Add-Finding 'File' 'HIGH' $f.FullName "Shortcut disguised as a document runs hidden commands (SORVEPOTEL WhatsApp worm): $(Split-Path $l.TargetPath -Leaf) $($l.Arguments.Substring(0, [Math]::Min(80, $l.Arguments.Length)))"
           } elseif ($f.Name -match $LureRegex) { Add-Finding 'File' 'HIGH' $f.FullName 'WhatsApp lure file name.' }
           elseif (Test-WaOrigin $f) { Add-Finding 'File' 'HIGH' $f.FullName 'Shortcut downloaded from WhatsApp Web. Real documents are never shortcuts.' }
           return
         }
         if ($f.Name -match $LureRegex) { Add-Finding 'File' 'HIGH' $f.FullName 'WhatsApp lure file name.'; return }
-        # Victim PC (Nov 2026): a signed game program renamed Toolkit.exe loads a fake unityplayer.dll from its own
+        # A signed game program renamed Toolkit.exe loads a fake unityplayer.dll from its own
         # folder, with the payload in UX64. A task named WindowsUpdateSync starts it at every logon.
         if ($f.DirectoryName -match '(?i)\\AppData\\Local\\Toolkit$' -and $f.Name -match '(?i)^(unityplayer\.dll|UX64)$' -and
             (Test-Path -LiteralPath (Join-Path $f.DirectoryName 'Toolkit.exe')) -and (Test-Path -LiteralPath (Join-Path $f.DirectoryName 'unityplayer.dll'))) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Fake unityplayer.dll / UX64 payload loaded by a signed program renamed Toolkit.exe (DLL sideloading, victim PC Nov 2026).'; return }
         if ($f.FullName -match $OverlordRegex) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Overlord / TankRAT remote-control trojan file (hidden thumbcache_, DeviceSync or Overlord folder).'; return }
-        # ISO lure (member lab report, Dec 2026): real VSPMsg.dll only ships with Visual Studio under Program Files.
+        # ISO lure: the real VSPMsg.dll only ships with Visual Studio under Program Files.
         if ($f.Name -ieq 'VSPMsg.dll' -and $f.DirectoryName -notmatch '(?i)\\(Program Files( \(x86\))?|Windows)(\\|$)' -and
             (Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Status -ne 'Valid') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Fake VSPMsg.dll beside a renamed Microsoft program (ISO lure that downloads a remote-control trojan, Dec 2026).'; return }
@@ -1943,7 +1833,7 @@ function Scan-Files {
           Add-Finding 'File' 'HIGH' $f.FullName 'Unsigned event.dll beside a program in a user folder (Overlord DonutLoader lure).'; return }
         if ($f.Extension -match '(?i)^\.(exe|dll)$' -and $f.Directory.Name -cmatch '^[0-9A-F]{16}$' -and $f.Directory.Parent.FullName -match '(?i)\\AppData\\Local$') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Program in a random-named AppData\Local folder (sideload pair; Defender found CrashHunter_PC3.dll like this, Nov 2026).'; return }
-        # Victim report (Malwarebytes, 30 Oct 2026): client.exe and keylogger.exe in this made-up folder, started by Run values named WindowsUpdate.
+        # client.exe and keylogger.exe sit in this made-up folder, started by Run values named WindowsUpdate.
         if ($f.FullName -match '(?i)\\AppData\\Roaming\\Microsoft\\Windows\\System\\[^\\]+\.(exe|dll)$') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Malware in a fake Windows\System folder under AppData (downloader / keylogger seen on a victim PC).'; return }
         if ($f.FullName -match $StageRegex -or $f.Name -ieq 'active_desktop_render_x64.dll' -or $f.Name -ieq 'desk_compositor_x64.dll') {
@@ -1954,16 +1844,14 @@ function Scan-Files {
             $f.FullName -match '(?i)^[a-z]:\\Users\\' -and
             $f.FullName -notmatch '(?i)\\AppData\\Local\\(Docker\\|Packages\\(?!5319275A\.WhatsAppDesktop))') {
           if (Test-WaOrigin $f) { Add-Finding 'File' 'HIGH' $f.FullName 'Virtual disk (VHD) downloaded from WhatsApp Web. The WhatsApp ZIP hides its payload in a VHD.'; return }
-          # Explorer unpacks a file opened straight from a ZIP to Temp\<guid>_<zip name>.zip.<n>\ (Notis Denda.zip report, Nov 2026)
-          # or Temp\<guid>_<name>.zip.<name>.zip\ (MYS2026C*.zip report, Nov 2026).
           if ($f.FullName -match $TempZipRegex) { Add-Finding 'File' 'HIGH' $f.FullName 'Virtual disk (VHD) opened straight from a ZIP or other archive. This is how the WhatsApp ZIP lure starts.'; return }
           Add-Finding 'File' 'WARN' $f.FullName 'Virtual disk (VHD) in a user folder. The WhatsApp ZIP hides its payload in a VHD; delete it unless you made it.'; return }
-        # Victim sample (4 Nov 2026, TBK20261104_9635.zip): renamed Edge notification_helper.exe loads a fake dbghelp.dll from its own folder.
+        # A renamed Edge notification_helper.exe loads a fake dbghelp.dll from its own folder.
         if ($f.Name -ieq 'dbghelp.dll' -and $f.FullName -match '(?i)^[a-z]:\\Users\\' -and
             (Get-ChildItem -LiteralPath $f.DirectoryName -Filter *.exe -File -ErrorAction SilentlyContinue) -and
             (Get-AuthenticodeSignature -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Status -ne 'Valid') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Unsigned dbghelp.dll beside a program in a user folder (DLL sideloading, TBK lure).'; return }
-        # CloudSEK (Dec 2025): signed Xunlei Thunder.exe dropped next to a fake libexpat.dll.
+        # CloudSEK: signed Xunlei Thunder.exe dropped next to a fake libexpat.dll.
         if ($f.Name -ieq 'libexpat.dll' -and $f.DirectoryName -notmatch '\\Program Files( \(x86\))?\\' -and
             (Test-Path -LiteralPath (Join-Path $f.DirectoryName 'Thunder.exe'))) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Fake libexpat.dll next to Thunder.exe (DLL sideloading, Silver Fox).'; return }
@@ -1973,15 +1861,14 @@ function Scan-Files {
           Add-Finding 'File' $sev $f.FullName 'chromedriver in the Temp folder: the WhatsApp worm uses it to control Chrome and message your contacts.'; return }
         if ($f.Name -match '(?i)^wppconnect(-wa)?\.js$') { Add-Finding 'File' 'HIGH' $f.FullName 'WhatsApp automation script the worm uses to message all your contacts.'; return }
         if ($f.Name -match $ExeLureRegex) { Add-Finding 'File' 'HIGH' $f.FullName 'Fake document program (Silver Fox tax/statement lure).'; return }
-        # Securelist (Jun 2026, 80% of victims in Malaysia): scripts sent over WhatsApp install a ManageEngine agent.
+        # Securelist: scripts sent over WhatsApp install a ManageEngine agent.
         if ($f.Extension -match '(?i)^\.(vbs|vbe|wsf)$' -and $f.FullName -match '(?i)\\5319275A\.WhatsAppDesktop_[^\\]+\\LocalState\\Sessions\\[^\\]+\\Transfers\\') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Script file received through WhatsApp. Real documents are never scripts (WhatsApp VBS campaign).'; return }
         if ($f.FullName -match '(?i)(\\Users\\Public\\Documents\\[^\\]+|\\Windows\\Tasks)\\' -and $f.Name -match '(?i)(\.(vbs|vbe)|^UEMSAgent\.(msi|mst)|^DCAgentServerInfo\.json)$') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Hidden script or ManageEngine installer kit from the WhatsApp VBS campaign.'; return }
-        # Oct 2026 reports: Triage (encrashRep chain), C1BAS (ExceptCatch.dll), Netresec (Ping32 CoreShield.msi),
+        # Triage (encrashRep chain), C1BAS (ExceptCatch.dll), Netresec (Ping32 CoreShield.msi),
         # Sekoia (SyncFuture <ip>ClientSetup.exe), Elastic (TCLBANKER hostfxr.exe), Chinese reports (drivers and tools).
         if ($f.FullName -match '(?i)\\Users\\Public\\Libraries\\' -and $f.Name -match '(?i)^(webview2_integration\.exe|encrashrep\.dll)$') { Add-Finding 'File' 'HIGH' $f.FullName 'ValleyRAT loader hidden in Public\Libraries (INVOIS/Memeriksa VHD lures).'; return }
-        # Victim report (2 Nov 2026): hidden SyncEngineDatabase.db.exe in Public\Libraries\<folder named with symbols>.
         # Public\Libraries normally holds only library shortcuts, never programs.
         if ($f.Extension -match '(?i)^\.(exe|dll|scr)$' -and ($f.FullName -match '(?i)\\Users\\Public\\Libraries\\' -or $f.Directory.Name -match '[{}()\[\]@#!%&+=~,][^\\]*[{}()\[\]@#!%&+=~,][^\\]*[{}()\[\]@#!%&+=~,][^\\]*[{}()\[\]@#!%&+=~,]')) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Program hidden in Public\Libraries or in a folder named with symbols (Winos/ValleyRAT hiding place).'; return }
@@ -1996,16 +1883,13 @@ function Scan-Files {
         if (($f.Extension -ieq '.dll' -or $f.Name -ieq 'sc.exe') -and $f.Length -gt 150KB -and $f.Length -lt 1MB -and $f.FullName -match '(?i)\\(ProgramData|Users\\Public)\\' -and [string]$f.VersionInfo.OriginalFilename -match '(?i)^(curl|bitsadmin)\.exe') {
           Add-Finding 'File' 'HIGH' $f.FullName 'curl or bitsadmin renamed to a Windows DLL name (WhatsApp VBS campaign downloader).'; return }
         if (Test-ScriptLure $f) { Add-Finding 'File' 'HIGH' $f.FullName 'Script disguised as a document (WhatsApp VBS campaign).'; return }
-        # Antivirus-killer drivers dropped in Temp as KV<8 hex>.sys (WAZ-AZVRM, Nov 2026; KV37F60000.sys in IOCS.md).
         if ($f.Name -match '^KV[0-9A-F]{8}\.sys$' -and $f.FullName -match '(?i)\\Temp\\') {
           Add-Finding 'File' 'HIGH' $f.FullName 'Antivirus-killer driver left in the Temp folder by the WhatsApp malware.'; return }
         if ($f.Extension -ieq '.sys' -and ($lol = Get-LolMatch $f.FullName)) {
           $sev = if ($lol.kind -eq 'malicious') { 'HIGH' } else { 'WARN' }
-          # Renamed vulnerable driver left in Temp: stprocessmonitor.sys as EmbeddedDriverService.sys (WAZ-P9WPT, Nov 2026).
+          # Renamed vulnerable driver left in Temp: stprocessmonitor.sys as EmbeddedDriverService.sys.
           if ($sev -eq 'WARN' -and $f.FullName -match '(?i)\\Temp\\' -and -not (Test-SameDriverName $f.Name ([string]$lol.name)) -and (Get-DriverStem ([string]$lol.name)).Length -ge 3 -and -not (Test-ToolDriver $f.FullName)) {
             Add-Finding 'File' 'HIGH' $f.FullName "Renamed vulnerable driver ($($lol.name), LOLDrivers) left in a Temp folder by the WhatsApp malware to switch off antivirus."; return }
-          # No program keeps its driver loose in AppData\Roaming\Microsoft: WinRing0x64.sys there came with a task
-          # MyApp running AppData\Roaming\service.exe that Defender caught 46 times (WAZ-7CDG8/KTKVU, Nov 2026).
           if ($sev -eq 'WARN' -and $f.DirectoryName -match '(?i)\\AppData\\Roaming\\Microsoft$') {
             Add-Finding 'File' 'HIGH' $f.FullName "Vulnerable driver ($($lol.name), LOLDrivers) hidden in the AppData\Roaming\Microsoft folder. Malware drops it there to switch off antivirus or run a crypto-miner."; return }
           Add-Finding 'File' $sev $f.FullName "Driver listed by LOLDrivers ($($lol.kind)): $($lol.name). Attackers use these to switch off antivirus."; return }
@@ -2016,7 +1900,7 @@ function Scan-Files {
           Add-Finding 'File' $sev $f.FullName 'rime.dll outside Program Files (DLL sideloading).'
         }
         # MyCERT MA-1493: signed VLC / ArphaSDK / UltraViewer programs renamed as documents load these DLLs from their own folder.
-        # Needs a program beside it to load it; WeChat's own video player plugin ships libvlc.dll (WAZ-4DX9C, Nov 2026).
+        # WeChat's own video player plugin ships libvlc.dll.
         if ($f.Name -ieq 'libvlc.dll' -and $f.DirectoryName -notmatch '\\Program Files( \(x86\))?\\' -and
             $f.DirectoryName -notmatch '(?i)\\Tencent\\(xwechat|WeChat)[^\\]*\\XPlugin\\' -and
             -not (Test-Path -LiteralPath (Join-Path $f.DirectoryName 'vlc.exe')) -and
@@ -2033,7 +1917,6 @@ function Scan-Files {
           Add-Finding 'File' 'HIGH' $f.FullName 'hidserv.dll outside System32 (fake HID service for persistence).'; return }
         if ($f.Name -match '(?i)\.(exe|dll|sys)$' -and
             ($f.Attributes -band [IO.FileAttributes]::Hidden) -and ($f.Attributes -band [IO.FileAttributes]::System)) {
-          # Opt-in report (Nov 2026): hs_rt32_<hex>.dll stayed in Temp through two clean-ups while it was only a warning.
           # Real programs do not hide themselves as system files in Temp.
           if ($f.Name -match '(?i)^hs_rt(32|64)_' -or $f.FullName -match '(?i)\\AppData\\Local\\Temp\\' -or
               $f.FullName -match '(?i)\\AppData\\(Local|Roaming|LocalLow)\\\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?\\') {
@@ -2041,8 +1924,6 @@ function Scan-Files {
           Add-Finding 'File' 'WARN' $f.FullName 'Hidden+System program in a user folder (common Winos4.0 hiding trick).'; return }
         if ($f.Extension -match '(?i)^\.(exe|scr|vbs|vbe|js|wsf|msi|img|iso)$' -and (Test-WaOrigin $f)) {
           Add-Finding 'File' 'HIGH' $f.FullName 'Program, script or disk image downloaded from WhatsApp Web. Real documents are never programs.'; return }
-        # Only an archive with a program, script or disk image inside is the lure. 9ENRG, THY3F and HXCEB reports
-        # (Nov 2026) had ordinary document zips quarantined for coming from WhatsApp Web alone.
         if ($f.Extension -match '(?i)^\.(zip|rar|7z)$' -and (Test-WaOrigin $f)) {
           $ar = Get-ArchiveRisk $f
           if ($ar.Listed -and $ar.Risky.Count) {
@@ -2050,7 +1931,6 @@ function Scan-Files {
           } elseif ($ar.Listed -and -not $ar.Count) {
             Add-Finding 'File' 'WARN' $f.FullName 'Archive downloaded from WhatsApp Web with no files inside (empty or only folders), so it is left in place.'
           } elseif ($ar.Listed) {
-            # Nothing to act on: a note, so a clean PC still ends "PC BERSIH" (AFU, Nov 2026, WAZ-8DEY6 CamScanner zip).
             Add-Finding 'File' 'OLD' $f.FullName "Archive downloaded from WhatsApp Web. Only documents inside ($($ar.Count) file(s)), so it is left in place." @{ Note = "ZIP dari WhatsApp, dokumen sahaja ($($ar.Count) fail): selamat" }
           } else {
             Add-Finding 'File' 'WARN' $f.FullName "Archive downloaded from WhatsApp Web that this tool cannot look inside ($($f.Extension), damaged or locked). It is left in place; do not open a program, .vhd or .iso file from it."
@@ -2060,7 +1940,7 @@ function Scan-Files {
   }
 }
 
-# What is inside a zip, by entry name only (nothing is unpacked). .rar and .7z cannot be listed without extra tools.
+# By entry name only, nothing is unpacked. .rar and .7z cannot be listed without extra tools.
 function Get-ArchiveRisk([IO.FileInfo]$f) {
   if ($f.Extension -ine '.zip') { return @{ Listed = $false } }
   try {
@@ -2071,7 +1951,6 @@ function Get-ArchiveRisk([IO.FileInfo]$f) {
   } catch { @{ Listed = $false } }
 }
 
-# What a mounted disk image holds: a known bad file, a lure name, or a hidden DLL beside a program (DLL sideloading).
 function Get-ImageThreat([string[]]$Letters) {
   foreach ($l in $Letters) {
     $files = @(Get-TreeFiles "$($l):\" |
@@ -2090,7 +1969,7 @@ function Scan-Vhd {
   foreach ($d in Get-Disk -ErrorAction SilentlyContinue | Where-Object { $_.BusType -eq 'File Backed Virtual' }) {
     $loc = [string]$d.Location
     $bad = Get-ImageThreat @($d | Get-Partition -ErrorAction SilentlyContinue | Where-Object DriveLetter | ForEach-Object { [string]$_.DriveLetter })
-    # Security programs keep their own disk under Program Files (Bitdefender BdDci4 VHD, RA477 report, Nov 2026).
+    # Security programs keep their own disk under Program Files (Bitdefender BdDci4 VHD).
     $vendor = $loc -match '(?i)^[a-z]:\\Program Files( \(x86\))?\\' -or ($env:WAZIP_TEST_VENDORVHD -and $loc -like "$env:WAZIP_TEST_VENDORVHD*")
     if ($vendor -and -not $bad -and (Split-Path $loc -Leaf) -notmatch $LureRegex) { continue }
     $sev = if ((Split-Path $loc -Leaf) -match $LureRegex -or $bad) { 'HIGH' } else { 'WARN' }
@@ -2111,8 +1990,6 @@ function Scan-Vhd {
   }
 }
 
-# When the agent was installed and which server it reports to (WAZ-5Q5UB, Nov 2026: an agent installed an hour
-# before the scan, with no lure left, looked the same as a company install). Earliest of the Apps entry and folder.
 function Get-MeOrigin($dirs) {
   $when = @(); $dirTime = @()
   foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') {
@@ -2132,7 +2009,7 @@ function Get-MeOrigin($dirs) {
     }
   }
   foreach ($p in $dirs) {
-    foreach ($js in @(Get-ChildItem -LiteralPath $p -Recurse -File -Filter 'DCAgentServerInfo.json' -ErrorAction SilentlyContinue | Select-Object -First 3)) {
+    foreach ($js in @(Get-TreeFiles $p | Where-Object { $_.Name -ieq 'DCAgentServerInfo.json' } | Select-Object -First 3)) {
       try {
         $props = (Get-Content -Raw -LiteralPath $js.FullName -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).ServerInfoProps
         foreach ($pr in $props.PSObject.Properties) { if ($pr.Name -match '(?i)server.*(name|ip|address|fqdn)' -and $pr.Name -notmatch '(?i)port' -and $pr.Value -is [string]) { $srv += $pr.Value.Trim() } }
@@ -2162,11 +2039,9 @@ function Scan-ManageEngine {
   foreach ($p in "${env:ProgramFiles(x86)}\ManageEngine\UEMS_Agent", "$env:ProgramFiles\ManageEngine\UEMS_Agent") {
     if (Test-Path -LiteralPath $p) { $hits += $p }
   }
-  # Leftovers after the folder was deleted by hand: services and settings keys still count, so -Fix clears them.
   $hits += @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match $MeSvcRegex -and -not (Test-ServicePendingDelete $_.PSChildName) } | ForEach-Object { "service $($_.PSChildName)" })
   $hits += @($MeRegKeys | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { "registry $_" })
-  # Securelist (Jun 2026): the attacker's agent ships a server-info file pointing at their own servers.
-  # A match means this agent is the attacker's, so it is removed even on an office PC.
+  # Securelist: the attacker's agent ships a server-info file pointing at their own servers.
   $script:MeAttacker = $false
   # The attacker's agent keeps its root certificates in the hidden Public\Documents work folder.
   foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\AdventNet\DesktopCentral\DCAgent', 'HKLM:\SOFTWARE\AdventNet\DesktopCentral\DCAgent') {
@@ -2175,7 +2050,7 @@ function Scan-ManageEngine {
     if ($vals | Where-Object { $_ -is [string] -and ($_ -match '(?i)\\Users\\Public\\Documents\\' -or $C2Ips -contains ($_ -replace ':\d+$', '')) }) { $script:MeAttacker = $true }
   }
   foreach ($p in $hits | Where-Object { $_ -is [string] -and $_ -match '^[a-z]:\\' }) {
-    $cfg = Get-ChildItem -LiteralPath $p -Recurse -File -Include *.json, *.conf, *.ini, *.xml, *.txt, *.props -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB }
+    $cfg = Get-ChildItem -LiteralPath $p -Recurse -File -Include *.json, *.conf, *.ini, *.xml, *.txt, *.props -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 2MB }  # lint-ok: reads only, inside the agent's own folder
     if ($cfg -and ($cfg | Select-String -SimpleMatch -Pattern $C2Ips -List -ErrorAction SilentlyContinue)) { $script:MeAttacker = $true }
   }
   Scan-Ping32
@@ -2188,12 +2063,10 @@ function Scan-ManageEngine {
       Add-Finding 'File' 'HIGH' $d 'ManageEngine install kit left by the WhatsApp disk-image lure (MyCERT MA-1491/1493).'; $script:MeAttacker = $true
     }
   }
-  # After the install-kit check: an attacker's ManageEngine on this PC makes its IP-guard the attacker's too.
+  # Order matters: the install-kit check above decides whose IP-guard this is, and Scan-IpGuard decides for Scan-CnRmm.
   Scan-IpGuard
-  # After IP-guard: its signer hits follow what Scan-IpGuard decided, and are not warned about twice.
   Scan-CnRmm
   if ($hits.Count) {
-    # The Safe Mode pass after a clean-up runs with -RemoveManageEngine; the office text said "leaves it alone" while it was removed (WAZ-TPKM4).
     $d = if ($script:MeAttacker) { 'Remote-management agent connected to a known attacker server (WhatsApp VBS campaign). This tool will force-remove it.' }
     elseif ($RemoveManageEngine) { 'Remote-management agent that the clean-up before this Safe Mode run found to be the attacker''s. This tool removes it now.' } else { switch ($Owner) {
       'Office'   { 'Remote-management agent found. Company IT often installs it; ask your IT team to confirm. This tool leaves it alone on an office PC.' }
@@ -2206,13 +2079,10 @@ function Scan-ManageEngine {
   }
 }
 
-# IP-guard / OCular (TEC Solutions) monitoring agent. On a Malaysian victim's PC (Nov 2026) the attacker's
-# ManageEngine pushed it three days after itself: screen, typing, mail, browser and network capture, plus
-# about 18 kernel drivers that protect it. While Windows runs it undoes every change within seconds and adds
-# itself to the Safe Mode start list, so -Fix only blocks its server and unhooks it from Safe Mode; the files
-# and drivers go in the automatic Safe Mode pass. That order cleaned the victim PC without a reinstall.
-# Product files, taken from that PC. They are only touched when IP-guard is found, and never when signed by
-# Microsoft (the kit also carries Windows Update Agent installers).
+# IP-guard / OCular (TEC Solutions) monitoring agent. While Windows runs it undoes every change within seconds and adds
+# itself to the Safe Mode start list, so its files and drivers go in the automatic Safe Mode pass.
+# Product files are only touched when IP-guard is found, and never when signed by Microsoft (the kit also carries Windows
+# Update Agent installers).
 $IpgFileNames = @{
   S32 = ('DocTraverser64.dll DtActionFrame64.dll DtComFrame64.dll dtframe64.dll dtsframe64.dll enumiacc264.dll Fm_GzipDLL64.dll' +
           ' funcextv64.dll ifocmsdll64.dll ippcap.dll OBtEmulator64.dll ocpframe64.dll OnacAgent.exe orcshk364.dll outlka23.dll' +
@@ -2268,8 +2138,6 @@ $IpgAgain = $false
 $IpgBlocked = $false
 $IpgSysSvc = @{}
 
-# A file or folder still locked after the clean-up is deleted by Windows at the next restart, before anything can
-# lock it again. WAZ-4b940f (Dec 2026): the Ping32 NSEC folder failed three times, Safe Mode included.
 function Register-DeleteOnRestart([string]$p) {
   # Never a file a service still starts: Windows could fail to boot without its driver.
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
@@ -2281,10 +2149,8 @@ function Register-DeleteOnRestart([string]$p) {
       Add-Type -Namespace WaZip -Name MoveFile -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] public static extern bool MoveFileEx(string a, string b, int f);'
     }
     $all = @()
-    if (Test-Path -LiteralPath $p -PathType Container) {
-      $all += @(Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-      $all += @(Get-ChildItem -LiteralPath $p -Recurse -Force -Directory -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName })
-    }
+    $top = Get-Item -LiteralPath $p -Force
+    if ($top -is [IO.DirectoryInfo] -and -not ($top.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $all += @(Get-TreeFiles $p -Folders | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.FullName }) }
     $all += $p
     $ok = 0
     # [NullString]: PowerShell passes a plain $null to a string parameter as "", and MoveFileEx then fails.
@@ -2303,8 +2169,7 @@ function Get-IpgSafeBootKeys($names) {
     }
   }
 }
-# What IP-guard left on this PC: listed files that exist, its services, its Safe Mode entries, and any of its
-# drivers that sit in a device's filter list (removing one of those can stop a disk or keyboard from working).
+# Removing a driver that sits in a device's filter list can stop a disk or keyboard from working.
 function Get-IpGuardParts {
   $sys = $env:SystemRoot
   $cfs = if (${env:CommonProgramFiles(x86)}) { "${env:CommonProgramFiles(x86)}\System" } else { "$env:CommonProgramFiles\System" }
@@ -2346,8 +2211,6 @@ function Scan-IpGuard {
   $drv = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\THlpDrv' -ErrorAction SilentlyContinue
   if ($drv -and [string]$drv.Group -match 'Ocular' -and $drv.DeleteFlag -ne 1) { $hits += 'driver THlpDrv' }
   if (-not $hits.Count) {
-    # Leftovers once the agent itself is gone: with no IP-guard service left nothing runs them, so they go now
-    # (WAZ-3NR7T, Nov 2026: winrdgv3.exe stayed after the Safe Mode pass, and later scans no longer saw IP-guard).
     $cfs = if (${env:CommonProgramFiles(x86)}) { "${env:CommonProgramFiles(x86)}\System" } else { "$env:CommonProgramFiles\System" }
     if (-not @('winrdgv3.exe', 'winwdgsvr.exe' | Where-Object { Test-Path -LiteralPath (Join-Path $cfs $_) -PathType Leaf }).Count) { return }
     $left = Get-IpGuardParts
@@ -2361,16 +2224,10 @@ function Scan-IpGuard {
     $line = @(Get-Content -LiteralPath $ini -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*SIP\s*=\s*[0-9A-Fa-f]{8}\s*$' })[0]
     if ($line) { $h = ($line -split '=')[1].Trim(); $sip = (6, 4, 2, 0 | ForEach-Object { [Convert]::ToInt32($h.Substring($_, 2), 16) }) -join '.'; break }
   }
-  # A company runs its IP-guard server inside the office; one in the same /24 as a known attacker server is the
-  # attacker's (134.122.155.188 next to .135/.148/.183 on the WAZ-4DX9C office PC, Nov 2026).
   $net = if ($sip) { $sip -replace '\.\d+$', '.' } else { $null }
   $bad = $sip -and (($C2Ips -contains $sip) -or @($C2Ips | Where-Object { $_.StartsWith($net) }).Count)
   $found = " Found: $($hits -join ', ')."
-  # The attacker's ManageEngine on this PC, now or removed by an earlier clean-up here, means the attacker installed
-  # this IP-guard too, whatever its server (WAZ-FHYGQ, Nov 2026: office PC, server 192.229.87.179 not on any list,
-  # kept as a warning through the Safe Mode pass).
-  $withMe = $script:MeAttacker -or [bool](Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) -and (Select-String -LiteralPath $_.FullName -Pattern 'ManageEngine|AdventNet' -Quiet) })
+  $withMe = $script:MeAttacker -or (Test-RemovedBefore 'ManageEngine|AdventNet')
   if ($Owner -eq 'Office' -and -not $bad -and -not $withMe) {
     $srv = if ($sip) { " Its server is $sip." } else { '' }
     Add-Finding 'Info' 'WARN' 'IP-guard (OCular) monitoring agent' ("IP-guard (OCular) monitoring agent. Companies use it to watch staff PCs; ask your IT team if they installed it.$srv If they did not, an attacker installed it: disconnect the internet, back up your documents and reinstall Windows." + $found)
@@ -2391,13 +2248,10 @@ function Scan-IpGuard {
   Add-Finding 'Info' 'HIGH' 'IP-guard (OCular) monitoring agent' ("$srv$what$how" + $found)
 }
 
-# Called after the scan when IP-guard is HIGH. In normal Windows: only unhook it from Safe Mode (the rest waits
-# for the Safe Mode pass). In Safe Mode it is not running, so its services and files are removed.
 function Add-IpGuardRemoval {
   $parts = $script:IpgParts
   if (-not $parts -or $script:IpgNoAuto) { return }
   foreach ($k in $parts.SafeBoot) { Add-Finding 'RegKey' 'HIGH' $k 'IP-guard added itself to the Safe Mode start list.' }
-  # Tests: an earlier warning on an IP-guard file (as the "near ManageEngine" check gives winrdgv3.exe).
   if ($env:WAZIP_TEST_PREWARN) { Add-Finding 'File' 'WARN' $env:WAZIP_TEST_PREWARN 'Test warning first.' }
   if (-not ($SafeAuto -or $env:WAZIP_TEST_IPG_SAFE)) { $script:IpgPending = $true; return }
   $keep = @()
@@ -2415,9 +2269,8 @@ function Add-IpGuardRemoval {
 function Remove-IpgSafeBoot {
   foreach ($k in @(Get-IpgSafeBootKeys @($script:IpgParts.Services | ForEach-Object { $_.Name }))) { Remove-Item -LiteralPath $k -Recurse -Force -ErrorAction SilentlyContinue }
 }
-# Safe Mode pass: IP-guard can still be running there if it got back into the Safe Mode list (User D, Nov 2026).
-# Stop its services and kill its programs before anything else, or it keeps its files locked and switches its
-# services back on before the restart.
+# Safe Mode pass: IP-guard can still be running there if it got back into the Safe Mode list. Stop it before anything else,
+# or it keeps its files locked and switches its services back on before the restart.
 function Stop-IpGuardProcs {
   $files = @($script:IpgParts.Files)
   foreach ($try in 1..5) {
@@ -2436,12 +2289,15 @@ function Stop-IpGuardProcs {
   }
 }
 
-# Netresec (Jun 2026): a WhatsApp VBS variant installs the Ping32 monitoring agent (NSecRTS.exe) instead of ManageEngine.
-# AFU, Dec 2026 (WAZ-BAQKX: Ping32 next to the attacker's ManageEngine and IP-guard on a clinic PC): removed on every PC,
-# like UltraViewer. The install folder is also looked up on its own, so leftovers go after the service is deleted.
+function Get-RemovalTarget([string]$File, [string]$OwnName) {
+  $m = [regex]::Match($File, "(?i)^[a-z]:\\(Users\\[^\\]+\\|(?!Users\\))([^\\]+\\)*?($OwnName)(?=\\)")
+  if (-not $m.Success) { $m = [regex]::Match($File, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\(?!(System|Microsoft Shared|Services|Microsoft|Windows[^\\]*|Common Files)\\)[^\\]+(?=\\)') }
+  if ($m.Success) { $m.Value } else { $File }
+}
+
+# Netresec: a WhatsApp VBS variant installs the Ping32 monitoring agent (NSecRTS.exe) instead of ManageEngine.
 $Ping32Why = 'Ping32 remote-control program. The WhatsApp VBS campaign uses it to control and watch PCs, so this tool removes it on every PC. If your company really uses Ping32, ask IT to reinstall it.'
 function Scan-Ping32 {
-  # WAZ-FBXDX (Dec 2026): NSecRTS gone, but the NSecRTX2 service from NSEC\plugins stayed; match the whole NSEC folder.
   $rx = '(?i)\\Common Files\\NSEC\\|\\NSecRT[A-Z]\d*\.exe|\\Ping32\\'
   $why = $Ping32Why
   $dirs = @()
@@ -2450,22 +2306,21 @@ function Scan-Ping32 {
     $img = [string]$pr.ImagePath
     if ($img -notmatch $rx -or $pr.DeleteFlag -eq 1) { continue }
     Add-Finding 'Service' 'HIGH' $svc.PSChildName "Ping32 remote-control service ($img). $why" @{ RegPath = $svc.PSPath; Image = '' }
-    $dirs += Split-Path (Resolve-ImagePath ($img -replace '^"([^"]+)".*', '$1' -replace '(?i)(\.exe)\s.*$', '$1'))
+    $dirs += Get-RemovalTarget (Get-ImageFile $img) 'NSEC|Ping32[^\\]*'
   }
   foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })) {
     Add-Finding 'Process' 'HIGH' "$($p.Name) (PID $($p.ProcessId))" $why @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
-    $dirs += Split-Path $p.ExecutablePath
+    $dirs += Get-RemovalTarget $p.ExecutablePath 'NSEC|Ping32[^\\]*'
   }
   foreach ($root in @(${env:CommonProgramFiles(x86)}, $env:CommonProgramFiles, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData)) {
     if (-not $root) { continue }
     foreach ($d in (Join-Path $root 'NSEC'), (Join-Path $root 'Ping32')) {
-      if (Get-ChildItem -LiteralPath $d -Recurse -Force -Filter 'NSec*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1) { $dirs += $d }
+      if (Get-TreeFiles $d | Where-Object { $_.Name -like 'NSec*.exe' } | Select-Object -First 1) { $dirs += $d }
     }
   }
   $dirs = @($dirs | Where-Object { $_ } | Sort-Object -Unique)
-  # A subfolder (NSEC\plugins\NSecUI) goes with its parent NSEC folder; listing both makes the second move fail.
   foreach ($d in $dirs | Where-Object { $c = $_; -not ($dirs | Where-Object { $c.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) }) {
-    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program folder. $why" }
+    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "Ping32 program files. $why" }
   }
   foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
     $pr = Get-ItemProperty -LiteralPath $u.PSPath -ErrorAction SilentlyContinue
@@ -2475,8 +2330,6 @@ function Scan-Ping32 {
   }
 }
 
-# AFU, Nov 2026: UltraViewer is always removed, on every PC. MyCERT MA-1493 lures sideload a fake
-# msvbvm60.dll into it, and victims rarely install it themselves. AnyDesk and TeamViewer stay a warning.
 $UltraViewerWhy = 'UltraViewer remote-control program. MyCERT MA-1493: attackers hide a backdoor inside it, so this tool removes it on every PC. Reinstall it from ultraviewer.net later if you really need it.'
 function Scan-UltraViewer {
   $rx = '(?i)\\UltraViewer[^\\]*\.exe$|\\UltraViewer\\'
@@ -2487,15 +2340,15 @@ function Scan-UltraViewer {
     $img = [string]$pr.ImagePath
     if ($img -notmatch '(?i)UltraViewer' -or $pr.DeleteFlag -eq 1) { continue }
     Add-Finding 'Service' 'HIGH' $svc.PSChildName "$why ($img)" @{ RegPath = $svc.PSPath; Image = '' }
-    $dirs += Split-Path (Resolve-ImagePath ($img -replace '^"([^"]+)".*', '$1' -replace '(?i)(\.exe)\s.*$', '$1'))
+    $dirs += Get-RemovalTarget (Get-ImageFile $img) 'UltraViewer[^\\]*'
   }
   foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx })) {
     Add-Finding 'Process' 'HIGH' "$($p.Name) (PID $($p.ProcessId))" $why @{ Pid = $p.ProcessId; Path = $p.ExecutablePath }
-    $dirs += Split-Path $p.ExecutablePath
+    $dirs += Get-RemovalTarget $p.ExecutablePath 'UltraViewer[^\\]*'
   }
   foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) { if ($root) { $dirs += Join-Path $root 'UltraViewer' } }
   foreach ($d in $dirs | Where-Object { $_ } | Sort-Object -Unique) {
-    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "UltraViewer program folder. $why" }
+    if ($d -notmatch '(?i)^[a-z]:\\Windows(\\|$)' -and (Test-Path -LiteralPath $d)) { Add-Finding 'File' 'HIGH' $d "UltraViewer program files. $why" }
   }
   foreach ($u in Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue) {
     if ([string](Get-ItemProperty -LiteralPath $u.PSPath -ErrorAction SilentlyContinue).DisplayName -match '(?i)^UltraViewer') {
@@ -2506,11 +2359,9 @@ function Scan-UltraViewer {
 
 function Scan-Rmm {
   $paths = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.ExecutablePath })
-  $paths += Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object {
-    $pn = [string]$_.PathName
-    if ($pn -match '^"([^"]+)"') { $Matches[1] } elseif ($pn -match '^(\S+\.exe)') { $Matches[1] } else { $pn } }
+  $paths += Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object { Get-ImageFile $_.PathName }
   foreach ($tool in $RmmTools.Keys) {
-    if ($tool -eq 'UltraViewer') { continue }  # Scan-UltraViewer removes it
+    if ($tool -eq 'UltraViewer') { continue }
     $hit = $paths | Where-Object { $_ -and (($_ -split '\\')[-1] -match $RmmTools[$tool] -or $_ -match $RmmTools[$tool]) } | Select-Object -First 1
     if (-not $hit) { continue }
     $d = if ($Owner -eq 'Office') { "Remote-control program ($hit). Ask your IT team if they installed it." }
@@ -2519,8 +2370,6 @@ function Scan-Rmm {
   }
 }
 
-# AFU, Dec 2026 (WAZ-FBXDX: Ping32's NSecRTX2.exe slipped past the name checks): programs this tool always
-# removes are removed whatever their files are called. Anything their company signed gets the same removal.
 # IP-guard lives in Windows' own folders and in Common Files\System, so only its files go, never a folder.
 function Add-SignedRemoval([string]$tool, [string[]]$paths, [string]$why) {
   foreach ($svc in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
@@ -2534,24 +2383,17 @@ function Add-SignedRemoval([string]$tool, [string[]]$paths, [string]$why) {
     Add-Finding 'Process' 'HIGH' "$($pc.Name) (PID $($pc.ProcessId))" "$tool program, found by its code-signing company. $why" @{ Pid = $pc.ProcessId; Path = $pc.ExecutablePath }
   }
   foreach ($p in $paths | Sort-Object -Unique) {
-    # Its own folder under Program Files, Common Files or ProgramData goes whole; shared folders and anywhere else only the file.
-    $m = [regex]::Match($p, '(?i)^[a-z]:\\(Program Files( \(x86\))?\\Common Files|Program Files( \(x86\))?|ProgramData)\\[^\\]+(?=\\)')
-    $t = if ($tool -ne 'IP-guard' -and $m.Success -and $m.Value -notmatch '(?i)\\(System|Microsoft Shared|Services|Microsoft|Windows[^\\]*|Common Files)$') { $m.Value } else { $p }
+    $t = if ($tool -eq 'IP-guard') { $p } else { Get-RemovalTarget $p "$tool[^\\]*" }
     if (-not (Test-Path -LiteralPath $t)) { continue }
-    if ($Findings | Where-Object { $_.Kind -eq 'File' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
+    if ($Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'HIGH' -and ($t -ieq $_.Target -or $t.StartsWith("$($_.Target)\", [StringComparison]::OrdinalIgnoreCase)) }) { continue }
     Add-Finding 'File' 'HIGH' $t "$tool program, found by its code-signing company. $why"
   }
 }
 
-# Same programs as Scan-Rmm, found by who signed them instead of by file name. Microsoft programs and files
-# over 200 MB are skipped and at most 250 files are checked, so this adds a few seconds at most.
 function Scan-CnRmm {
   $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath })
   $paths = @($procs | ForEach-Object { [string]$_.ExecutablePath })
-  $paths += Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object {
-    $pn = [string]$_.PathName
-    # Unquoted paths can hold spaces (C:\Program Files\...): read up to the first .exe, not the first space.
-    if ($pn -match '^"([^"]+)"') { $Matches[1] } elseif ($pn -match '(?i)^(.+?\.exe)(\s|$)') { $Matches[1] } }
+  $paths += Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object { Get-ImageFile $_.PathName }
   $c2 = @{}
   foreach ($c in Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $C2Ips -contains $_.RemoteAddress }) { $c2[[int]$c.OwningProcess] = "$($c.RemoteAddress):$($c.RemotePort)" }
   $hits = [ordered]@{}
@@ -2573,8 +2415,6 @@ function Scan-CnRmm {
       elseif ($srv -and -not $hits[$v].Srv) { $hits[$v].Srv = $srv; $hits[$v].Path = $p }
     }
   }
-  # Ping32 and UltraViewer go on every PC. IP-guard goes when Scan-IpGuard judged it the attacker's, or when it
-  # found nothing by name and the PC is personal or has the attacker's ManageEngine; never past its device-driver stop.
   if ($sig['Ping32']) { Add-SignedRemoval 'Ping32' $sig['Ping32'] $Ping32Why }
   if ($sig['UltraViewer']) { Add-SignedRemoval 'UltraViewer' $sig['UltraViewer'] $UltraViewerWhy }
   $ipgSeen = [bool]($Findings | Where-Object { $_.Target -eq 'IP-guard (OCular) monitoring agent' })
@@ -2583,11 +2423,9 @@ function Scan-CnRmm {
   }
   foreach ($v in $hits.Keys) {
     $h = $hits[$v]
-    # The IP-guard and Ping32 checks already explain these with their own advice; one warning is enough.
     if ($v -eq 'IP-guard' -and ($Findings | Where-Object { $_.Target -eq 'IP-guard (OCular) monitoring agent' })) { continue }
     if ($v -eq 'Ping32' -and ($Findings | Where-Object { $_.Detail -match 'Ping32' })) { continue }
-    # Already being removed (by name or by signer): no extra warning.
-    if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Kind -ne 'Info' -and $_.Detail -match "^$([regex]::Escape($v))\b" }) { continue }
+    if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Kind -ne 'Info' -and (Test-About $_ ([regex]::Escape($v))) }) { continue }
     $what = "Remote-control or monitoring program from $($h.Signer) ($($h.Path)), found by its code-signing company."
     if ($h.Srv) {
       Add-Finding 'Info' 'HIGH' "Remote-control program: $v" "$what It is connected to a known attacker server ($($h.Srv)). Someone is controlling this PC: uninstall it, and change your passwords from your phone."
@@ -2615,7 +2453,6 @@ function Get-BrowserProfiles {
 }
 
 function Scan-Browsers {
-  # Extensions forced in by policy. Offices do this on purpose; a personal PC never should.
   foreach ($h in @('HKLM:\SOFTWARE') + @(Get-UserHives | ForEach-Object { "$_\Software" })) {
     foreach ($b in $BrowserRoots | Where-Object { $_.Policy }) {
       $k = "$h\Policies\$($b.Policy)\ExtensionInstallForcelist"
@@ -2627,7 +2464,6 @@ function Scan-Browsers {
       }
     }
   }
-  # Browser shortcuts that quietly load an extension from a folder.
   $sh = New-Object -ComObject WScript.Shell
   $lnkDirs = @("$env:PUBLIC\Desktop", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
   foreach ($u in Get-ChildItem "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue) {
@@ -2657,9 +2493,6 @@ function Scan-Browsers {
     $m = Join-Path $u.FullName 'Documents\WindowsPowerShell\Modules\Selenium'
     if (Test-Path -LiteralPath $m) { Add-Finding 'Info' 'WARN' "Selenium PowerShell module: $m" 'The WhatsApp worm installs this to control Chrome. Remove that folder unless you use Selenium yourself.' }
   }
-  # Extensions loaded from a folder instead of the web store. One in a random mixed-case folder straight under
-  # AppData\Local (AtvUzFrZevJtTrD on WAZ-AU7MZ, Dec 2026, next to the attacker's ManageEngine) is also listed as
-  # a folder; it becomes HIGH and is quarantined when the PC shows other signs of attack.
   $extSeen = @{}
   $addExt = {
     param($browser, $id, $path)
@@ -2678,9 +2511,8 @@ function Scan-Browsers {
       if (-not $raw) { continue }
       $json = try { $raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
       if (-not $json) {
-        # Windows PowerShell 5.1 cannot read some large Chrome Preferences files (Y5JSV report, Nov 2026: three
-        # profiles skipped). Fall back to the raw text: a store extension's path is relative ("<id>/1.0_0"),
-        # one loaded from a folder is a full path. Chrome's own built-in ones live under Program Files.
+        # Windows PowerShell 5.1 cannot read some large Chrome Preferences files. In the raw text a store extension's path is
+        # relative ("<id>/1.0_0") and that of one loaded from a folder is a full path. Chrome's own live under Program Files.
         foreach ($ep in @([regex]::Matches($raw, '"path"\s*:\s*"([A-Za-z]:\\\\[^"]+)"') | ForEach-Object { $_.Groups[1].Value -replace '\\\\', '\' } | Select-Object -Unique)) {
           if ($ep -match '(?i)^[A-Z]:\\Program Files' -or -not (Test-Path -LiteralPath (Join-Path $ep 'manifest.json'))) { continue }
           & $addExt $p.Browser (Split-Path $ep -Leaf) $ep
@@ -2697,12 +2529,6 @@ function Scan-Browsers {
   }
 }
 
-# On an infected PC, log WhatsApp Web out of every browser. The login lives in the site's
-# IndexedDB folder, not in cookies. The attacker's stolen copy keeps working until the phone
-# logs out Linked devices; this stops the PC handing it over again.
-# Malware auto-starts and the files they start belong together (94V6P/PZUKK reports, Nov 2026: the task went, its
-# program stayed; YXP2B: the program went, its task stayed). Programs started by a bad task or Run value, and tasks,
-# services and Run values that start a file being removed, are added here.
 function Get-CmdPath([string]$cmd) {
   $cmd = [Environment]::ExpandEnvironmentVariables("$cmd".Trim())
   if ($cmd -match '^"([^"]+)"') { return $Matches[1] }
@@ -2710,7 +2536,6 @@ function Get-CmdPath([string]$cmd) {
   if ($cmd -match '^[A-Za-z]:\\') { return $cmd }
   $null
 }
-# Every file path in a command line: the program itself and, for rundll32 / regsvr32 / script hosts, the file they load.
 function Get-CmdPaths([string]$cmd) {
   $cmd = [Environment]::ExpandEnvironmentVariables("$cmd".Trim())
   $out = @()
@@ -2720,7 +2545,7 @@ function Get-CmdPaths([string]$cmd) {
   @($out | Select-Object -Unique)
 }
 function Add-LinkedFindings {
-  $skip = '(?i)ManageEngine|IP-guard|UltraViewer|Ping32|Defender is switched off by policy'
+  $skip = "(?i)$RemovedTools|Defender is switched off by policy"
   $tasks = $null
   foreach ($f in @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Kind -in 'Task', 'RegValue', 'Process' -and "$($_.Detail)" -notmatch $skip })) {
     $paths = @()
@@ -2729,7 +2554,6 @@ function Add-LinkedFindings {
       $t = $tasks | Where-Object { "$($_.TaskPath)$($_.TaskName)" -eq $f.Target } | Select-Object -First 1
       if ($t) { $paths = @($t.Exec) + @(Get-CmdPaths $t.Txt) }
     } elseif ($f.Kind -eq 'Process') {
-      # The process is killed; its program file and loader folder must go too, or it starts again (6S85A, Nov 2026).
       if ($f.Extra -is [hashtable] -and $f.Extra.Path) { $paths = @([string]$f.Extra.Path) }
     } else {
       $key, $val = $f.Target -split '\|', 2
@@ -2747,7 +2571,6 @@ function Add-LinkedFindings {
       }
     }
   }
-  # A bad file inside a {GUID} loader folder or a Temp\hs<hex> drop folder takes the whole folder with it.
   foreach ($f in @($Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'HIGH' -and -not ($_.Extra -is [hashtable] -and ($_.Extra.Tidy -or $_.Extra.Unit)) -and "$($_.Detail)" -notmatch $skip })) {
     $r = Get-RandUnit ([string]$f.Target)
     if ($r -and (Split-Path $r -Leaf) -match '(?i)^(\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?|hs[0-9a-f]{6,10})$') { Add-HideUnit $r "holds $(Split-Path ([string]$f.Target) -Leaf)" -Rand }
@@ -2779,6 +2602,8 @@ function Add-LinkedFindings {
   }
 }
 
+# The login lives in the site's IndexedDB folder, not in cookies. The attacker's stolen copy keeps working until the phone
+# logs out Linked devices.
 function Add-WhatsAppWebSessions {
   foreach ($p in Get-BrowserProfiles) {
     $dirs = if ($p.Browser -eq 'Firefox') { Join-Path $p.Path 'storage\default\https+++web.whatsapp.com' }
@@ -2789,8 +2614,7 @@ function Add-WhatsAppWebSessions {
   }
 }
 
-# Force-remove a ManageEngine UEMS agent the user did not install. Its own uninstaller asks
-# for a PIN only the attacker has, so take it apart piece by piece; everything is backed up.
+# The agent's own uninstaller asks for a PIN only the attacker has, so it is taken apart piece by piece, with a backup.
 function Add-ManageEngineRemoval {
   $rx = '(?i)ManageEngine|UEMS|DesktopCentral|Endpoint Central'
   foreach ($p in Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.ExecutablePath -match $rx }) {
@@ -2822,7 +2646,6 @@ function Add-ManageEngineRemoval {
   foreach ($d in "${env:ProgramFiles(x86)}\ManageEngine\UEMS_Agent", "$env:ProgramFiles\ManageEngine\UEMS_Agent") {
     if (Test-Path -LiteralPath $d) { Add-Finding 'File' 'HIGH' $d 'ManageEngine agent folder' }
   }
-  # Registry leftovers: the agent's settings (the attacker's server address), installer records and firewall openings.
   foreach ($k in $MeRegKeys) {
     if (Test-Path -LiteralPath $k) { Add-Finding 'RegKey' 'HIGH' $k 'ManageEngine settings (server address and keys)' }
   }
@@ -2840,10 +2663,8 @@ function Add-ManageEngineRemoval {
   }
 }
 
-# --------------------------------------------------------------- fixes ---
-# Nothing may run from the quarantine. A program moved while it was still running keeps running from there, and its
-# service can be pointed at the new place: UltraViewer was back the next day from
-# C:\WAZipQuarantine\...\UltraViewer.quarantine (WAZ-WWZUM then WAZ-PCFCA, Nov 2026).
+# A program moved while it was still running keeps running from the quarantine, and its service can be pointed at the new
+# place, so nothing may run from there.
 function Stop-QuarantineRunners {
   $qr = "$QuarantineRoot\"
   foreach ($k in Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue) {
@@ -2877,8 +2698,7 @@ function Invoke-Fix($qdir) {
   $ipgSafe = ($SafeAuto -or $env:WAZIP_TEST_IPG_SAFE) -and $script:IpgParts -and -not $script:IpgPending -and -not $script:IpgNoAuto
   if ($ipgSafe) { Stop-IpGuardProcs }
   $ipgSwept = $false
-  # A file inside a hiding folder that goes whole: if it cannot move alone (Defender locks a detected DLL), it goes
-  # with its folder, so no FAILED line (WAZ-74CAK, Nov 2026: ctxmuI.dll FAILED, then its folder OK).
+  # Defender locks a DLL it detected, so a file that cannot move alone goes with its hiding folder.
   $unitDirs = @($Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.Unit } | ForEach-Object { [string]$_.Target })
   # Files inside a flagged folder go before the folder itself.
   foreach ($f in $Findings | Sort-Object { @('Process', 'WaSession', 'Vhd', 'Task', 'Wmi', 'DefExcl', 'RegValue', 'Service', 'RegKey', 'Cert', 'WinRE', 'File').IndexOf($_.Kind) }, { -([string]$_.Target).Length }) {
@@ -2898,8 +2718,6 @@ function Invoke-Fix($qdir) {
             $done = $false
           } else {
             $gp = Get-Process -Id $f.Extra.Pid -ErrorAction SilentlyContinue
-            # Two findings can name one process; the second found it already stopped and told the victim
-            # "GAGAL" (WAZ-2CJLN, Nov 2026). A process that is gone is done.
             if ($gp) { Stop-Process -Id $f.Extra.Pid -Force -ErrorAction Stop }
             # Let it exit so its folder can be moved right after.
             if ($gp) { try { $gp.WaitForExit(3000) | Out-Null } catch {} }
@@ -3002,8 +2820,7 @@ function Invoke-Fix($qdir) {
             $ek = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions\' + $(switch ($f.Extra.Type) { 'Process' { 'Processes' } 'Extension' { 'Extensions' } 'IpAddress' { 'IpAddresses' } default { 'Paths' } })
             try { Remove-ItemProperty -LiteralPath $ek -Name $f.Extra.Value -ErrorAction Stop }
             catch {
-              # "Requested registry access is not allowed" (WAZ-4RL8S, Dec 2026: 8 IP-guard process
-              # exclusions survived normal and Safe Mode): take the key like the ManageEngine keys, retry.
+              # "Requested registry access is not allowed": take the key over like the ManageEngine keys, then retry.
               try { Grant-RegAdmin $ek; Remove-ItemProperty -LiteralPath $ek -Name $f.Extra.Value -ErrorAction Stop }
               catch { $script:DefExclLeft += $f.Extra.Value; throw }
             }
@@ -3016,7 +2833,6 @@ function Invoke-Fix($qdir) {
           $key, $val = $f.Target -split '\|', 2
           $reg = Join-Path $qdir "reg-$i.reg"
           & reg.exe export (ConvertTo-RegExePath $key) $reg /y | Out-Null
-          # Already gone (another entry for the same key removed it) counts as done.
           if ($null -ne (Get-ItemProperty -LiteralPath $key -Name $val -ErrorAction SilentlyContinue)) { Remove-ItemProperty -LiteralPath $key -Name $val -ErrorAction Stop }
           $log.Add(@{ Kind = 'Reg'; Target = $f.Target; Backup = $reg })
         }
@@ -3025,9 +2841,8 @@ function Invoke-Fix($qdir) {
           & reg.exe export (ConvertTo-RegExePath $f.Target) $reg /y | Out-Null
           try { Remove-Item -LiteralPath $f.Target -Recurse -Force -ErrorAction Stop }
           catch {
-            # WAZ-BRKSM (Nov 2026): ManageEngine and AdventNet keys refused ("subkey does not exist", "unauthorized").
-            # Retry deepest first with the admin delete; done when the key is gone.
-            # AdventNet stayed after "unauthorized" until it was taken over first (7M72Y, SQ9VE, Nov 2026).
+            # Windows refuses some ManageEngine and AdventNet keys ("subkey does not exist", "unauthorized") until they are taken over,
+            # and then only deletes them deepest first.
             if ("$($f.Target)" -match '^HKLM:\\') { try { Grant-RegAdmin $f.Target } catch {}; try { Remove-RegKeyAdmin $f.Target } catch {} }
             if (Test-Path -LiteralPath $f.Target) { throw }
           }
@@ -3059,7 +2874,7 @@ function Invoke-Fix($qdir) {
         'File' {
           # A disk image still open as a drive cannot be moved.
           if ($f.Target -match '(?i)\.(img|iso|vhdx?)$') { Dismount-DiskImage -ImagePath $f.Target -ErrorAction SilentlyContinue | Out-Null }
-          if ($f.Detail -eq 'IP-guard file') {
+          if (Test-About $f 'IP-guard') {
             if ($ipgSafe -and -not $ipgSwept) { Stop-IpGuardProcs; $ipgSwept = $true }
             # Never take away a driver Windows still loads at start-up: only once its service is Start=4.
             $sr = $script:IpgSysSvc[([string](Split-Path $f.Target -Leaf)).ToLower()]
@@ -3081,34 +2896,30 @@ function Invoke-Fix($qdir) {
       }
       if ($done) { Say "  OK  $($f.Kind): $($f.Target)" "  OK  $($f.Kind): $($f.Target)" Green }
     } catch {
-      # Failed items go in the manifest too, so the report shows what is still on the PC (RA477 report, Nov 2026).
       $err = "$($_.Exception.Message)"
       $later = $f.Kind -eq 'File' -and "$($f.Target)" -match '^[A-Za-z]:\\' -and (Test-Path -LiteralPath $f.Target) -and (Register-DeleteOnRestart $f.Target)
       if ($later) { $err += ' (set to be deleted at the next restart)' }
       $log.Add(@{ Kind = 'Failed'; Target = "$($f.Target)"; Item = $f.Kind; Error = $err })
       if ($f.Detail -match 'ManageEngine') { $script:MeLeft += $f.Target }
       if ($f.Kind -eq 'File') { $script:FileLeft += $f.Target }
-      if ($f.Detail -match '^IP-guard (file|service)$') { $script:IpgFail += $f.Target }
+      if ($f.Kind -in 'File', 'Service' -and (Test-About $f 'IP-guard')) { $script:IpgFail += $f.Target }
       if ($later) { Say "  DIKUNCI $($f.Kind): $($f.Target) - Windows akan padam dia bila PC restart." "  LOCKED $($f.Kind): $($f.Target) - Windows will delete it when the PC restarts." Yellow }
       else { Say "  GAGAL $($f.Kind): $($f.Target) - $($_.Exception.Message) (cuba restart & jalankan semula)" "  FAILED $($f.Kind): $($f.Target) (restart and run again)" Red }
     }
   }
-  # A hiding folder must be gone after the clean-up; one that is still there goes to the Safe Mode / recovery list.
   foreach ($f in $Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.Unit }) {
     if (Test-Path -LiteralPath $f.Target) {
       if ($script:FileLeft -notcontains $f.Target) { $script:FileLeft += $f.Target }
       Say "  MASIH ADA folder malware: $($f.Target)" "  Malware folder still there: $($f.Target)" Red
     }
   }
-  # Driver files found while removing services are added late; quarantine them now.
-  foreach ($f in $Findings | Where-Object { $_.Kind -eq 'File' -and $_.Detail -eq 'Driver file of removed service.' }) {
+  foreach ($f in $Findings | Where-Object { $_.Kind -eq 'File' -and (Test-About $_ 'Driver file of removed service') }) {
     if ($log | Where-Object { $_.Target -eq $f.Target }) { continue }
     $i++
     $dest = Join-Path $qdir ("file-$i-" + (Split-Path $f.Target -Leaf) + '.quarantine')
     try { Move-Item -LiteralPath $f.Target -Destination $dest -Force -ErrorAction Stop; $log.Add(@{ Kind = 'File'; Target = $f.Target; Backup = $dest }) }
     catch { Say "  Fail driver dikunci, akan dibuang selepas restart: $($f.Target)" "  Driver file locked; restart and run -Fix again: $($f.Target)" Yellow }
   }
-  # Folders Defender used to skip: ask it to scan them now, in the background so the tool does not wait.
   $mpc = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
   foreach ($d in $exclScan | Where-Object { $_ -notmatch '^[A-Za-z]:\\?$' -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique) {
     try {
@@ -3116,8 +2927,6 @@ function Invoke-Fix($qdir) {
       Say "  Windows Defender sedang imbas folder yang dulu dia abaikan: $d" "  Windows Defender is now scanning the folder it used to skip: $d" Cyan
     } catch {}
   }
-  # The lures switch the admin prompt (UAC) off. This finding only exists on an infected PC; turn UAC back on,
-  # keeping a .reg copy of the key so -Restore can put the old values back.
   if ($Findings | Where-Object { $_.Target -eq 'Admin permission prompt is switched off' }) {
     $uk = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
     $i++
@@ -3134,8 +2943,7 @@ function Invoke-Fix($qdir) {
       if ($lua -eq 0) { Say '  UAC tadi dimatikan sepenuhnya, jadi WAJIB restart PC.' '  UAC was fully off, so a restart is required.' Yellow }
     } catch { Say "  GAGAL hidupkan semula UAC: $($_.Exception.Message)" '  FAILED to turn UAC back on.' Red }
   }
-  # No antivirus on (personal PC): switch Defender's real-time protection back on, after the Defender-off policies
-  # above are gone. Tamper Protection or another antivirus can refuse it; then Windows Security opens on the switch.
+  # Tamper Protection or another antivirus can refuse this; then Windows Security opens on the switch.
   if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.DefOn }) {
     $test = $env:WAZIP_TEST_DEFON
     $rtOn = $false
@@ -3154,7 +2962,6 @@ function Invoke-Fix($qdir) {
       if (-not $env:WAZIP_NO_PROMPT) { try { Start-Process 'windowsdefender://threatsettings' -ErrorAction Stop } catch {} }
     }
   }
-  # Firewall that blocks all outgoing, set by the attacker (HIGH only then): back to the Windows default (allow).
   # Written to the registry as well, because the firewall service does not run in Safe Mode.
   $fwMap = @{ Domain = 'DomainProfile'; Private = 'StandardProfile'; Public = 'PublicProfile' }
   foreach ($f in @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and $_.Extra -is [hashtable] -and $_.Extra.FwProfile })) {
@@ -3172,8 +2979,8 @@ function Invoke-Fix($qdir) {
       Say "  Firewall ($pn) dibenarkan keluar semula (tetapan asal Windows)." "  Firewall ($pn) allows outgoing connections again (Windows default)." Green
     } catch { Say "  GAGAL betulkan firewall ($pn): $($_.Exception.Message)" "  FAILED to fix the firewall ($pn)." Red }
   }
-  # IP-guard: block its server range at once (in and out), so nothing more leaves the PC before it is removed.
-  # The firewall service does not run in Safe Mode; the normal-Windows pass already blocked the server.
+  # Block IP-guard's server range at once, so nothing more leaves the PC before it is removed. The firewall service does not
+  # run in Safe Mode.
   $fwOn = ((Get-Service MpsSvc -ErrorAction SilentlyContinue).Status -eq 'Running') -and ((Get-Service BFE -ErrorAction SilentlyContinue).Status -eq 'Running')
   if ($script:IpgHigh -and $fwOn -and -not ($SafeAuto -or $env:WAZIP_TEST_IPG_SAFE)) {
     $addr = @('27.124.41.0/24') + @($script:IpgSip | Where-Object { $_ -and $_ -notlike '27.124.41.*' })
@@ -3189,8 +2996,8 @@ function Invoke-Fix($qdir) {
   }
   # IP-guard network filters must be unbound before their drivers go; netcfg works in normal Windows only.
   if ($script:IpgPending) {
-    # netcfg.exe is missing on some Windows 11 builds (10.0.26300, WAZ-K6RTR, Nov 2026): then switch the filter off
-    # on every network connection instead. Its files stay, so the internet keeps working.
+    # netcfg.exe is missing on some Windows 11 builds (10.0.26300): then switch the filter off on every network connection
+    # instead. Its files stay, so the internet keeps working.
     $ncf = Join-Path $env:SystemRoot 'System32\netcfg.exe'
     if ($env:WAZIP_TEST_NO_NETCFG) { $ncf = Join-Path $env:SystemRoot 'WazNoSuchDir\netcfg.exe' }
     foreach ($n in $IpgNetSvc.Keys) {
@@ -3202,7 +3009,7 @@ function Invoke-Fix($qdir) {
         continue
       }
       try {
-        # Not bound to any connection is reported as 'No MSFT_NetAdapterBindingSettingData objects found' (WAZ-LEZ2G).
+        # Not bound to any connection is reported as 'No MSFT_NetAdapterBindingSettingData objects found'.
         $nb = @(try { Get-NetAdapterBinding -ComponentID $IpgNetComp[$n] -ErrorAction Stop | Where-Object { $_.Enabled } }
                 catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound' -and "$_" -notmatch 'No MSFT_NetAdapterBinding') { throw } })
         if ($nb.Count) { $nb | Disable-NetAdapterBinding -ErrorAction Stop }
@@ -3211,7 +3018,6 @@ function Invoke-Fix($qdir) {
     }
   }
   Stop-QuarantineRunners
-  # Folders Defender was told to skip were never scanned: now that the exclusion is gone, let Defender look at them.
   $mpc = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
   if ($script:ExclRescan -and (Test-Path -LiteralPath $mpc)) {
     $n = 0
@@ -3265,7 +3071,6 @@ function Invoke-Restore($mf) {
   Say 'Siap. Restart PC.' 'Done. Restart the PC.' Cyan
 }
 
-# ---------------------------------------------------------------- main ---
 try { $Host.UI.RawUI.WindowTitle = "WA-ZIP Cleaner v$Version" } catch {}
 Write-Host ''
 Write-Host $Rule -ForegroundColor DarkCyan
@@ -3280,8 +3085,6 @@ if (-not (Test-Admin)) {
 }
 # Started by RunOnce inside Safe Mode: switch the next boot back to normal Windows first, so a crash cannot trap the PC in Safe Mode.
 if ($SafeAuto) { & bcdedit.exe /deletevalue '{current}' safeboot | Out-Null; $Fix = $true }
-# Automatic Safe Mode set up by an earlier run that never started: say so, and keep it in the report. One PC ran the
-# tool six times in two hours, chose Safe Mode each time, and no Safe Mode report ever came (WAZ-K6RTR..CT2HP, Nov 2026).
 $safeQFile = Join-Path $QuarantineRoot 'safeauto-queued.txt'; $safeRFile = Join-Path $QuarantineRoot 'safeauto-ran.txt'
 $script:SafeMissed = $null
 if ($SafeAuto) {
@@ -3294,12 +3097,10 @@ if ($SafeAuto) {
     $script:SafeMissed = ([string](Get-Content -LiteralPath $safeQFile -Raw -ErrorAction SilentlyContinue)).Trim()
     Add-Finding 'Info' 'WARN' 'Automatic Safe Mode did not run' "Set up by an earlier run ($($script:SafeMissed)), but the Safe Mode clean-up never started on this PC."
   }
-  # The launcher's first pass is a scan whose report is never sent: keep the note for the clean-up pass (WAZ-B6PDP).
   if ($Fix) { Remove-Item -LiteralPath $safeQFile -Force -ErrorAction SilentlyContinue }
 }
-# Windows Event Log off: every history check comes back "The RPC server is unavailable". Malware switches it off to
-# hide its tracks; one PC had it off from one run to the next (WAZ-G5LHC..EZPYW, Nov 2026). -Fix turns it back on
-# first, so this run can still read the history.
+# With Windows Event Log off, every history check comes back "The RPC server is unavailable". Malware switches it off to
+# hide its tracks.
 $elSvc = Get-CimInstance Win32_Service -Filter "Name='EventLog'" -ErrorAction SilentlyContinue
 if ($elSvc -and ($env:WAZIP_TEST_EVENTLOG_OFF -or $elSvc.State -ne 'Running')) {
   $elWas = if ($env:WAZIP_TEST_EVENTLOG_OFF) { 'Stopped, Disabled (test)' } else { "$($elSvc.State), $($elSvc.StartMode)" }
@@ -3321,10 +3122,8 @@ if ($Restore) {
   Invoke-Restore $Manifest; exit 0
 }
 
-# ---------------------------------------------------------- report ---
-# Opt-in report to the maker's inbox (report.afuit.dev, AFU, Nov 2026): what was found, the scan log and
-# the quarantine list, with account names, PC name, SIDs, emails, phone numbers and home-network IPs taken
-# out first. Nothing leaves the PC unless the user types Y. Safe Mode runs keep it for the next normal run.
+# Opt-in report: nothing leaves the PC unless the user types Y. It holds what was found, the scan log and the quarantine
+# list, with account names, PC name, SIDs, emails, phone numbers and home-network IPs taken out first.
 $ReportUrl = if ($env:WAZIP_TEST_REPORT_URL) { $env:WAZIP_TEST_REPORT_URL } else { 'https://report.afuit.dev/report' }
 $script:SafeQueued = $false
 $script:ExclRescan = @()
@@ -3337,7 +3136,7 @@ function Hide-Pii([string]$s) {
       Where-Object { $_ -and $_.Length -ge 3 } | Select-Object -Unique)
   }
   $s = $s -replace '(?i)(Users(?:\\\\|\\|/))(?!(?:Public|Default|All Users)(?:\\|/|"|$))[^\\/"|:*?<>\r\n]+', '$1<user>'
-  # Downloads, Desktop and Documents file names are personal (9ENRG report, Nov 2026); a lure name stays as evidence.
+  # Downloads, Desktop and Documents file names are personal; a lure name stays as evidence.
   $s = [regex]::Replace($s, '(?i)(<user>(\\{1,2})(?:Downloads|Desktop|Documents)\\{1,2})((?:[^\\\r\n"|<>:]+\\{1,2})*)([^\\\r\n"|<>:]+?)(\.[A-Za-z0-9]{1,5})(?=$|[\s"''|),;:]|\.quarantine)', [Text.RegularExpressions.MatchEvaluator]{
     param($m)
     $full = $m.Groups[4].Value + $m.Groups[5].Value
@@ -3350,8 +3149,9 @@ function Hide-Pii([string]$s) {
     param($m)
     if ($script:PiiFileNames.ContainsKey(($m.Groups[2].Value + $m.Groups[3].Value).ToLower())) { $m.Groups[1].Value + '<file>' + $m.Groups[3].Value } else { $m.Value }
   })
+  $s = $s -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+', '<email>'
   # Account and PC names that are also everyday words (User, Dell, Admin, Temp) are only taken out where they are
-  # an account; elsewhere they broke "User Data", "Program Files\Dell" and "Dell, Inc." (opt-in reports, Nov 2026).
+  # an account; elsewhere they are part of "User Data", "Program Files\Dell" and "Dell, Inc.".
   $weak = '^(?i)(user|users|admin|administrator|owner|guest|dell|hp|lenovo|acer|asus|toshiba|samsung|microsoft|windows|pc|laptop|desktop|office|staff|home|test|temp|default|public|data|files|program|name|sid|file|folder|email|phone)$'
   foreach ($n in $script:PiiNames | Where-Object { $_ -notmatch $weak }) {
     $s = $s -replace ('(?i)(?<![<A-Za-z0-9])' + [regex]::Escape($n) + '(?![>A-Za-z0-9])'), '<name>'
@@ -3364,7 +3164,6 @@ function Hide-Pii([string]$s) {
   }
   $s = $s -replace '(?<![\\A-Za-z0-9])(?<!Program )[A-Za-z0-9-]{1,15}\\<name>', '<name>\<name>'
   $s = $s -replace '(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}(?![\d.])', '<lan-ip>'
-  $s = $s -replace '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+', '<email>'
   $s = $s -replace '(?<![\w.])\+?6?01\d[- ]?\d{3,4}[- ]?\d{4}(?![\w.])', '<phone>'
   $s
 }
@@ -3379,8 +3178,7 @@ function Read-Shared([string]$path, [int]$max) {
     $t
   } catch { $null }
 }
-# SHA-256 and size of a found file, so new lures can be added by hash without asking the victim for the file.
-# After -Fix the file sits in this run's quarantine folder instead. Only the hash is sent, never the file.
+# For the report: only SHA-256 and size, never the file.
 function Get-ReportHash([string]$path) {
   try {
     $fi = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Item -LiteralPath $path -Force } else {
@@ -3390,8 +3188,7 @@ function Get-ReportHash([string]$path) {
   } catch {}
   $null
 }
-# Everything set to start by itself, for the report (and as samples when an antivirus killer is still active):
-# the WAZ-SHR9Y PC kept reinstalling one and none of the usual places showed what started it (Nov 2026).
+# Everything set to start by itself, for the report (and as samples when an antivirus killer is still active).
 function Get-AutoStarts {
   $keys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce',
             'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce',
@@ -3422,14 +3219,12 @@ function Get-AutoStarts {
     [pscustomobject]@{ Where = "Service ($($s.StartMode))"; Name = $s.Name; Cmd = $pn }
   }
 }
-# What was installed or set to start in the last 60 days: the same records we used to pull by hand from
-# victim PCs to see how and when the attacker got in (services, MSI installs, non-Microsoft tasks, Defender hits).
+# For the report: what was installed or set to start in the last 60 days (services, MSI installs, non-Microsoft tasks,
+# Defender hits).
 function Get-ReportTimeline {
   $since = (Get-Date).AddDays(-60)
   $out = New-Object System.Text.StringBuilder
   $null = $out.AppendLine('== Services installed (System event 7045), last 60 days')
-  # Repeats in a row are one line ("xN, first..last"): an antivirus killer reinstalled every 5 seconds filled the
-  # old 300-line cap and pushed the ManageEngine installs out (63WYJ, RA477, YXP2B reports, Nov 2026).
   $groups = New-Object System.Collections.Generic.List[object]
   foreach ($e in @(try { Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7045; StartTime = $since } -MaxEvents 5000 -ErrorAction Stop } catch {})) {
     $p = $e.Properties
@@ -3450,7 +3245,7 @@ function Get-ReportTimeline {
   }
   $null = $out.AppendLine(''); $null = $out.AppendLine('== Scheduled tasks outside \Microsoft\')
   foreach ($t in @(Get-WazTasks | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
-    # The author is often "<PC name>\<account>" of the PC the task was made on (YXP2B report, Nov 2026).
+    # The author is often "<PC name>\<account>" of the PC the task was made on.
     $au = [string]$t.Author
     if ($au -match '^[^\\]+\\[^\\]+$' -and $au -notmatch '^(?i)(NT AUTHORITY|BUILTIN|NT SERVICE|Window Manager|Font Driver Host)\\') { $au = '<host>\<user>' }
     elseif ($au -match '^(?i)(LAPTOP|DESKTOP|PC|WIN)-[A-Z0-9]+$') { $au = '<host>' }
@@ -3476,7 +3271,7 @@ function Get-ReportTimeline {
 }
 function Get-PcId {
   # Anonymous PC code: a one-way hash of Windows' random MachineGuid, so repeat reports from one PC
-  # can be grouped without naming the PC or its owner (Dec 2026: re-runs made the PC count guesswork).
+  # can be grouped without naming the PC or its owner.
   try {
     $g = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid -ErrorAction Stop).MachineGuid
     $b = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes("waz-pcid-v1|$g"))
@@ -3506,8 +3301,6 @@ function New-WazReport([string]$dest) {
       findings = @($Findings | ForEach-Object {
         $o = [ordered]@{ severity = $_.Severity; type = $_.Kind; title = (Hide-Pii "$($_.Target)"); detail = (Hide-Pii "$($_.Detail)") }
         if ($_.Kind -eq 'File' -and ($h = Get-ReportHash "$($_.Target)")) { $o.sha256 = $h.Sha; $o.size = $h.Size }
-        # A driver service: hash its file, so a LOLDrivers warning can be looked up without guessing which
-        # listed version it is (WAZ-4R9QU, Nov 2026: ampa, GVCIDrv and MSIO matched 11 possible hashes).
         elseif ($_.Kind -eq 'Service' -and $_.Extra -is [hashtable] -and $_.Extra.Image) {
           $ip = Resolve-ImagePath "$($_.Extra.Image)"
           if ($ip -and ($h = Get-ReportHash $ip)) { $o.file = (Hide-Pii $ip); $o.sha256 = $h.Sha; $o.size = $h.Size }
@@ -3557,7 +3350,6 @@ function Invoke-ReportOfferCore {
   $test = $env:WAZIP_TEST_REPORT_DIR
   # Safe Mode has no internet and the user was told not to touch anything: keep the report for later.
   if ($SafeAuto) { if ($Findings.Count) { New-WazReport $pending | Out-Null }; return }
-  # Reports kept for later: the Safe Mode pass and any online pass that went straight into Safe Mode.
   $pendList = @(Get-ChildItem -LiteralPath $QuarantineRoot -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -eq 'report-safemode.zip' -or $_.Name -like 'report-pending-*.zip' } | Sort-Object LastWriteTime | ForEach-Object { $_.FullName })
   $havePending = [bool]$pendList.Count
@@ -3604,28 +3396,24 @@ function Invoke-ReportOfferCore {
   }
 }
 
-# ---------------------------------------------------------- opt-in samples ---
-# Malware files the clean-up moved to quarantine can be sent, only if the victim types Y, to report.afuit.dev,
-# which keeps them in a password zip and checks them on VirusTotal (new ones are uploaded there).
-# Only program-like files from this tool's quarantine: never archives, documents, pictures, or anything that came
-# from Downloads/Desktop/Documents, never WhatsApp logins or registry items.
+# Sent only if the victim types Y, to report.afuit.dev (kept in a password zip, new ones uploaded to VirusTotal). Never
+# archives, documents, pictures, WhatsApp logins, registry items or anything from Downloads, Desktop or Documents.
 $SampleUrl = if ($env:WAZIP_TEST_SAMPLE_URL) { $env:WAZIP_TEST_SAMPLE_URL } else { 'https://report.afuit.dev/sample' }
 $SampleExt = @('.exe', '.dll', '.sys', '.dat', '.tmp', '.vhd', '.vhdx', '.iso', '.img', '.scr', '.ocx', '.cpl')
 $SampleNever = '(?i)\.(zip|rar|7z|gz|tar|cab|docx?|xlsx?|pptx?|pdf|rtf|txt|csv|odt|ods|jpe?g|png|gif|bmp|heic|mp4|mov|mp3|lnk|url|json|xml|html?|log)$'
 $script:LastReportId = $null
 function Test-SampleName([string]$orig) {
   if ($orig -match '(?i)\\(Downloads|Desktop|Documents|OneDrive[^\\]*|Pictures|Videos)\\') { return $false }
-  # Browser data is never a sample: Firefox keeps WhatsApp Web in storage\default\https+++web.whatsapp.com, whose
-  # '+' signs looked like a symbol-named hiding folder, so its .metadata-v2 file was sent (Nov 2026).
+  # Browser data is never a sample: Firefox keeps WhatsApp Web in storage\default\https+++web.whatsapp.com.
   if ($orig -match '(?i)\\User Data\\|\\Mozilla\\Firefox\\|\\IndexedDB\\|\\storage\\default\\|whatsapp\.com|\.indexeddb\.') { return $false }
-  # Installer uninstall logs hold install paths, not code: an Inno Setup unins000.dat was sent (WAZ-JPV34, Nov 2026).
+  # Installer uninstall logs (Inno Setup unins000.dat) hold install paths, not code.
   if ((Split-Path $orig -Leaf) -match '(?i)^unins\d{3}\.(dat|msg)$') { return $false }
   $leaf = Split-Path $orig -Leaf
   if ($leaf -match $SampleNever) { return $false }
   $ext = [IO.Path]::GetExtension($leaf).ToLower()
   if ($SampleExt -contains $ext) { return $true }
   # No usable extension (e.g. "3#.8"): only inside a symbol, {GUID} or Temp\hs<hex> hiding folder, or the
-  # antivirus killer itself (System32\drivers\1jlk5tbaaa, WAZ-7WGFZ, Nov 2026: quarantined but never sent).
+  # antivirus killer itself (System32\drivers\1jlk5tbaaa).
   $dir = Split-Path $orig -Parent
   if ($dir -match '(?i)\\\{[0-9a-f-]{36}\}(\\|$)|\\Temp\\hs[0-9a-f]{4,}(\\|$)|\\Public\\Libraries\\|\\System32\\drivers$') { return $true }
   ($dir -replace '^.*\\', '') -match '([!@#$%^&()+,;=\[\]{}~`'']).*([!@#$%^&()+,;=\[\]{}~`'']).*([!@#$%^&()+,;=\[\]{}~`''])'
@@ -3641,7 +3429,7 @@ function Get-SampleFiles([string[]]$manifests) {
       if (-not (Test-Path -LiteralPath $bk)) { continue }
       $pairs = @()
       if (Test-Path -LiteralPath $bk -PathType Container) {
-        foreach ($c in @(Get-ChildItem -LiteralPath $bk -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 200)) {
+        foreach ($c in @(Get-TreeFiles $bk | Select-Object -First 200)) {
           $pairs += , @($c, ($tg + $c.FullName.Substring($bk.Length)))
         }
       } else { $pairs += , @((Get-Item -LiteralPath $bk -Force), $tg) }
@@ -3658,12 +3446,10 @@ function Get-SampleFiles([string[]]$manifests) {
   }
   $out
 }
-# Suspicious program files the tool did not remove: copied as they are (the original stays), at most 10,
-# Defender-detected first, then warnings, then services installed near the antivirus killer; unsigned before signed.
+# Suspicious program files the tool did not remove: at most 10, copied as they are (the original stays).
 function Get-SuspectFiles($skip) {
   $cand = New-Object System.Collections.Generic.List[object]
   foreach ($x in $script:Suspects) { $cand.Add($x) }
-  # Antivirus killer still coming back: every program set to start by itself is a candidate (Microsoft-signed ones drop out below).
   if ($script:ActiveKiller) {
     foreach ($a in @(Get-AutoStarts)) { $p = Get-ImageFile $a.Cmd; if ($p -match '^[A-Za-z]:\\') { $cand.Add([pscustomobject]@{ Path = $p; Prio = 3; When = (Get-Date) }) } }
   }
@@ -3703,8 +3489,8 @@ function Send-WazSample($s) {
     if ($s.Ext -match '^\.[a-z0-9]{1,6}$') { $h['X-File-Ext'] = $s.Ext }
     if ($script:LastReportId) { $h['X-Report-Id'] = $script:LastReportId }
     if ($s.Suspect) { $h['X-Sample-Kind'] = 'suspect' }
-    # Bytes, not -InFile: Windows PowerShell opens -InFile for writing too, so a read-only file failed with
-    # "Access to the path is denied" (WAZ-BE9PD, Dec 2026: the quarantined svchostsr.exe).
+    # Bytes, not -InFile: Windows PowerShell opens -InFile for writing too, so a read-only file fails with
+    # "Access to the path is denied".
     $body = [IO.File]::ReadAllBytes($s.Path)
     $r = Invoke-WebRequest -Uri $SampleUrl -Method Post -Body $body -Headers $h -ContentType 'application/octet-stream' -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop
     $c = $r.Content
@@ -3712,14 +3498,13 @@ function Send-WazSample($s) {
     if ("$c" -match '"ok"\s*:\s*true') { return '' }
     return "server: $("$c".Substring(0, [Math]::Min(80, "$c".Length)))"
   } catch {
-    # WAZ-2VMT9 (Nov 2026): the report went through but all 3 samples failed and the screen only said "internet?".
     $code = try { [int]$_.Exception.Response.StatusCode } catch { 0 }
     return "$(if ($code) { "HTTP $code, " })$($_.Exception.Message)"
   }
 }
 function Invoke-SampleOffer {
   $list = Join-Path $QuarantineRoot 'samples-pending.txt'
-  # Safe Mode has no internet: the list stays for the next normal run, which also looks for suspects again.
+  # Safe Mode has no internet: the list stays for the next normal run.
   if ($SafeAuto) { return }
   $test = $env:WAZIP_TEST_SAMPLE_URL
   if ($env:WAZIP_NO_PROMPT -and -not $test) { return }
@@ -3766,17 +3551,12 @@ function Invoke-ReportOffer {
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 New-Item -ItemType Directory -Force -Path $QuarantineRoot | Out-Null
 
-# Office or personal PC decides what to do with ManageEngine. Every scan asks; a -Fix run within
-# two hours of the scan (the "type Y" step) reuses that answer instead of asking again.
-# Defender and ran-program history only counts from the last clean-up, at most 30 days back.
 $HistorySince = (Get-Date).AddDays(-30)
 $lastFix = Join-Path $QuarantineRoot 'last-fix.txt'
 if (Test-Path -LiteralPath $lastFix) {
   $t = [datetime]::MinValue
   if ([datetime]::TryParse((Get-Content -Raw -LiteralPath $lastFix).Trim(), [ref]$t) -and $t -gt $HistorySince) { $HistorySince = $t }
 }
-# AFU, Dec 2026: no more "office or own PC?" question. Answering office kept the attacker's ManageEngine and IP-guard
-# (both are sold to companies), so the tool now removes them on every PC. Instead, the first screen says what will happen.
 if (-not $Fix -and -not $SafeAuto -and -not $Restore) {
   Show-Head 'APA AKAN JADI' 'WHAT WILL HAPPEN'
   Write-Host ''
@@ -3805,9 +3585,6 @@ Invoke-Step 8 'Browser' { Scan-Browsers }
 Add-LinkedFindings
 if ($env:WAZIP_TEST_TIMELINE) { [IO.File]::WriteAllText($env:WAZIP_TEST_TIMELINE, (Hide-Pii (Get-ReportTimeline))) }
 
-# Hidden+System programs in a user folder are only a warning on a clean PC. On a PC with other malware they are the
-# loader's copy: 7M72Y/SQ9VE (Nov 2026) kept 16 of them in a Downloads folder, and ManageEngine, the Temp driver and
-# the Console\0 module all came back within minutes of each clean-up, twice. Quarantined, so -Restore brings them back.
 $hsOther = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' -and "$($_.Target)" -notmatch '(?i)\.(zip|rar|7z)$' -and "$($_.Target) $($_.Detail)" -notmatch 'ManageEngine' })
 if ($hsOther.Count) {
   $Findings | Where-Object { $_.Kind -eq 'File' -and $_.Severity -eq 'WARN' -and "$($_.Detail)" -like 'Hidden+System program in a user folder*' } | ForEach-Object {
@@ -3815,10 +3592,8 @@ if ($hsOther.Count) {
     $_.Detail = "Hidden+System program in a user folder on a PC with other malware ($($hsOther[0].Kind): $($hsOther[0].Target)). It can put the malware back after a clean-up."
   }
 }
-# What an earlier -Fix (last 30 days) found as malware but could not remove stays HIGH once the rest is gone
-# (WAZ-CM3AU -> TCKWD, Dec 2026: two locked Hidden+System VSPMsg.dll hosts in ProgramData\EdgeUpdate dropped to WARN).
 $failedBefore = @{}
-Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) } | ForEach-Object {
+Get-RecentManifest | ForEach-Object {
   foreach ($m in @(try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { })) {
     if ($m.Kind -eq 'Failed' -and $m.Target) { $failedBefore["$($m.Target)".ToLower()] = $true }
   }
@@ -3830,27 +3605,17 @@ if ($failedBefore.Count) {
   }
 }
 
-# ManageEngine: a personal PC should never have it, an office PC often does.
 $me = $Findings | Where-Object { $_.Kind -eq 'Info' -and $_.Target -match 'ManageEngine' }
 $meRemove = $false
-# Victim reports (Nov 2026): three PCs with other malware kept ManageEngine because they were office or unknown PCs.
-# Other malware on the same PC means this agent is almost certainly the attacker's. A WhatsApp zip or a saved
-# WhatsApp Web login alone is not proof of infection, so those do not count.
 $meOther = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' -and "$($_.Target)" -notmatch '(?i)\.(zip|rar|7z)$' -and "$($_.Target) $($_.Detail)" -notmatch 'ManageEngine' })
 $meInfected = $false
-# Leftovers (the protected MEARW parts) of an agent an earlier clean-up here already removed as the attacker's: the
-# main agent service is gone, so nothing says "company". R5T2B and 7F9EF (Nov 2026) kept them after Safe Mode.
-# Not $meLeft: PowerShell names ignore case, and $MeLeft is the list of ManageEngine parts a clean-up could not
-# remove. Overwriting it with $false crashed the clean-up and claimed ManageEngine was gone (WAZ-BRKSM, Nov 2026).
 $meRemovedBefore = $false
 # A deleted service can stay listed until restart, so the agent counts only while its program file is there.
 if ($me -and -not (Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { "$($_.PathName)" -match '(?i)\\dcagentservice\.exe' -and (Test-Path -LiteralPath (Get-ImageFile $_.PathName) -PathType Leaf) })) {
-  $meRemovedBefore = [bool](Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) -and (Select-String -LiteralPath $_.FullName -Pattern 'ManageEngine|AdventNet' -Quiet) })
+  $meRemovedBefore = Test-RemovedBefore 'ManageEngine|AdventNet'
 }
 if ($me) {
   $meInfected = -not $script:MeAttacker -and ($meOther.Count -gt 0 -or $script:MeNearBad -or $meRemovedBefore)
-  # The hour match names the attacker's install itself, so it wins over a generic "other malware" line.
   if ($meInfected -and $script:MeNearBad) {
     $me | ForEach-Object { $_.Detail = "Remote-management agent installed within an hour of a program from a malware hiding place being installed as a service ($($script:MeNearBad)). Other malware found on this PC, so this ManageEngine is almost certainly the attacker's. This tool will force-remove it." }
   } elseif ($meInfected -and $meOther.Count) {
@@ -3865,9 +3630,6 @@ if ($me) {
     if ($RemoveManageEngine) { $Fix = $true }
   }
 }
-# Programs installed as services within an hour of the attacker's ManageEngine: part of the same attack until proven
-# otherwise. Shown as a warning and offered as a sample (WAZ-4X583, Nov 2026: C:\dcy\Client\safety.exe two minutes
-# after the agent, unknown anywhere online, and nothing looked at it).
 if ($me -and $meRemove -and $script:MeTimes.Count) {
   $nearSeen = @{}
   foreach ($e in $script:SvcEvents) {
@@ -3876,8 +3638,6 @@ if ($me -and $meRemove -and $script:MeTimes.Count) {
     $p = Get-ImageFile $e.Img
     if (-not $p -or $nearSeen[$p.ToLower()] -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
     $nearSeen[$p.ToLower()] = $true
-    # Anything already reported (the service itself, its file, its image) is left to that finding, so a HIGH
-    # driver file is still quarantined (CI, Nov 2026: a warning here took the file's slot and blocked removal).
     if ($Findings | Where-Object { "$($_.Target)" -ieq $p -or "$($_.Target)" -ieq $e.Name -or ($_.Extra -is [hashtable] -and "$($_.Extra.Image)" -ieq $p) }) { continue }
     if ($p -match '(?i)\\System32\\drivers\\' -and $p -match '(?i)\.sys$') { continue }
     $sig = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue
@@ -3889,7 +3649,6 @@ if ($me -and $meRemove -and $script:MeTimes.Count) {
 }
 
 # MyCERT MA-1491: the lures plant a ManageEngineCA root certificate so the attacker's server looks trusted.
-# Removed with the agent, or when no agent is left to need it; kept for an office agent that stays.
 if ($meRemove -or -not $me) {
   foreach ($c in Get-ChildItem Cert:\LocalMachine\Root -ErrorAction SilentlyContinue | Where-Object { $_.Subject -match 'CN=ManageEngineCA' }) {
     Add-Finding 'Cert' 'HIGH' "Cert:\LocalMachine\Root\$($c.Thumbprint)" "ManageEngineCA root certificate ($($c.Subject)). The ManageEngine lure plants it so the attacker's server looks trusted." @{ Thumb = $c.Thumbprint }
@@ -3898,10 +3657,8 @@ if ($meRemove -or -not $me) {
 
 if ($IpgHigh) { Add-IpGuardRemoval }
 
-# Admin permission prompt (UAC) switched off. The VBS campaign and the MicroPoint ValleyRAT chain do this; IT staff
-# and owners sometimes do too (129 opt-in reports, Nov 2026: 5 with UAC off, 2 with Winos). AFU: it is always turned
-# back on. With any other sign (malware, a remote-control program, a Defender exclusion, ManageEngine) the PC counts
-# as infected; on its own it is a setting to fix (Tidy), not proof of malware.
+# The VBS campaign and the MicroPoint ValleyRAT chain switch the admin prompt (UAC) off; IT staff and owners sometimes do
+# too, so on its own it is a setting to fix (Tidy), not proof of malware.
 $uacPol = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue
 if ($uacPol -and ($uacPol.ConsentPromptBehaviorAdmin -eq 0 -or $uacPol.EnableLUA -eq 0)) {
   $uacSign = @($Findings | Where-Object { ($_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession') -or ($_.Kind -eq 'DefExcl' -and -not $_.Extra.Sweep) -or
@@ -3913,7 +3670,6 @@ if ($uacPol -and ($uacPol.ConsentPromptBehaviorAdmin -eq 0 -or $uacPol.EnableLUA
   }
 }
 
-# Browser extension from a random-named folder: the attacker's when the PC shows other signs of attack.
 $extRand = @($Findings | Where-Object { $_.Extra -is [hashtable] -and $_.Extra.RandExt })
 if ($extRand.Count) {
   $extSign = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' } | Select-Object -First 1)
@@ -3925,26 +3681,20 @@ if ($extRand.Count) {
   }
 }
 
-# Firewall set to block everything going out. On a PC with malware now, or with the attacker's ManageEngine or
-# IP-guard removed here in the last 30 days, the attacker set it: it stays after the clean-up otherwise
-# (WAZ-JGJFE office PC, Dec 2026: all three profiles still blocked after Safe Mode removed ManageEngine and IP-guard).
 $fwBlock = @($Findings | Where-Object { $_.Extra -is [hashtable] -and $_.Extra.FwProfile })
 if ($fwBlock.Count) {
   $fwSign = @($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy -and $_.Kind -ne 'WaSession' } | Select-Object -First 1)
-  $fwPast = [bool](Get-ChildItem -LiteralPath $QuarantineRoot -Recurse -Filter manifest.json -ErrorAction SilentlyContinue |
-    Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-30) -and (Select-String -LiteralPath $_.FullName -Pattern 'ManageEngine|AdventNet|Ocular' -Quiet) })
+  $fwPast = Test-RemovedBefore 'ManageEngine|AdventNet|Ocular'
   if ($fwSign.Count -or $fwPast) {
     $why = if ($fwSign.Count) { "other signs of attack on this PC ($($fwSign[0].Target))" } else { 'the attacker''s ManageEngine or IP-guard was removed from this PC' }
     foreach ($f in $fwBlock) {
       $f.Severity = 'HIGH'
-      # Malware already gone (only its history left): a setting to fix, not a sign the PC is still infected.
       if (-not $fwSign.Count) { $f.Extra.Tidy = $true }
       $f.Detail = "Set by the attacker: $why. Silver Fox blocks all outgoing connections so antivirus cannot update. Typing Y sets it back to the Windows default (allow)."
     }
   }
 }
 
-# A WhatsApp Web zip alone is tidied away, but it is not a sign of infection.
 if ($Findings | Where-Object { $_.Severity -eq 'HIGH' -and -not $_.Extra.Tidy }) { Add-WhatsAppWebSessions }
 
 if ($ReportPath) {
@@ -3954,7 +3704,6 @@ if ($ReportPath) {
 $high = @($Findings | Where-Object Severity -eq 'HIGH')
 $infected = @($high | Where-Object { -not $_.Extra.Tidy })
 $warn = @($Findings | Where-Object Severity -eq 'WARN')
-# History from before the last clean-up: shown in grey, never a warning (nothing left to remove).
 $oldRec = @($Findings | Where-Object Severity -eq 'OLD')
 function Show-OldRecords {
   if (-not $oldRec.Count) { return }
@@ -3993,9 +3742,7 @@ Show-OldRecords
 Show-Head 'LANGKAH SETERUSNYA' 'NEXT STEPS'
 Write-Host ''
 
-# Infection that comes back (6S85A victim, Nov 2026: the loader re-dropped its drivers after each online clean-up).
-# Loader-type finds this run: a malware process, an antivirus-killer service, or a Run value at a Hidden+System file.
-$skipRe = '(?i)ManageEngine|IP-guard|UltraViewer|Ping32'
+$skipRe = "(?i)$RemovedTools"
 $loaderHits = @($high | Where-Object { "$($_.Detail)" -notmatch $skipRe -and (
   $_.Kind -eq 'Process' -or
   ($_.Kind -eq 'Service' -and "$($_.Detail)" -match '(?i)antivirus killer|data file|Temp folder|hiding place') -or
@@ -4004,7 +3751,6 @@ $script:Recur = $null
 if ($Fix -and -not $SafeAuto -and $loaderHits.Count) {
   $liveProc = @($loaderHits | Where-Object { $_.Kind -eq 'Process' })
   $avKill = @($high | Where-Object { $_.Kind -eq 'Service' -and ("$($_.Target)" -match '(?i)^(BOOTREPAIR|ardrv|PEx\d+)$' -or "$($_.Detail)" -match '(?i)antivirus killer') })
-  # An earlier clean-up by this tool that already removed the same kind of thing.
   $prior = $false
   foreach ($d in @(Get-ChildItem -LiteralPath $QuarantineRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $stamp })) {
     $pm = Join-Path $d.FullName 'manifest.json'
@@ -4019,8 +3765,6 @@ if ($Fix -and -not $SafeAuto -and -not $script:Recur -and $script:KillerWaves) {
 if ($Fix -and $high.Count) {
   $qdir = Join-Path $QuarantineRoot $stamp
   $mf = @(Invoke-Fix $qdir)[-1]
-  # A victim read the old one-line message as missing: it showed up pushed to the right edge of the window (Nov 2026).
-  # Short lines that start at the left edge, with a coloured tag, stay readable at any window width.
   $script:MidLine = $false
   Write-Host ''
   Write-Host ''
@@ -4032,19 +3776,15 @@ if ($Fix -and $high.Count) {
   Say 'Seterusnya: RESTART PC, kemudian imbas sekali lagi.' 'Next: RESTART the PC, then scan again.' Cyan
 } elseif ($high.Count) {
   Say 'Untuk buang semua yang BAHAYA di atas, taip Y bila ditanya kat bawah (atau jalankan semula dengan -Fix / 2-CLEAN-BERSIH.bat).' 'To remove everything marked BAHAYA (high), type Y when asked below (or run again with -Fix / 2-CLEAN-BERSIH.bat).' Cyan
-  # Users press Enter without Y, then type y at the PowerShell prompt (error). Show the command that still works.
   if ($PSCommandPath) { Say "Terlepas soalan Y? Paste arahan ni dan Enter: powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Fix" "Missed the Y question? Paste this and press Enter: powershell -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Fix" Cyan }
 } else {
   Say 'Cuma ada amaran, tiada apa yang tool ni akan buang. Baca amaran di atas.' 'Warnings only; nothing for this tool to remove. Read the warnings above.' Cyan
 }
-# Defender removing a trojan does not mean the PC is clean: the program that loaded it may still be there.
 if (-not $infected.Count -and ($Findings | Where-Object { $_.Kind -eq 'Info' -and $_.Severity -eq 'WARN' -and $_.Target -match '^Defender detected: (Trojan|Backdoor|Behavior|Exploit|HackTool|Ransom)' })) {
   Write-Host ''
   Say 'AWAS: Windows Defender jumpa trojan di PC ni (lihat "Defender detected" di atas). Defender cuma buang fail tu; program yang muatkan dia mungkin masih ada. Tukar kata laluan bank & emel guna telefon, log keluar WhatsApp Web (Peranti dipaut > Log keluar semua), dan hantar screenshot folder dalam amaran tu kepada orang yang bantu anda. Paling selamat: backup data dan format PC.' `
       'WARNING: Windows Defender found a trojan on this PC (see "Defender detected" above). Defender only removed that file; the program that loaded it may still be there. Change bank and email passwords from your phone, log out WhatsApp Web (Linked devices > Log out all), and send a screenshot of the folder in that warning to whoever is helping you. Safest: back up data and reinstall Windows.' Red
 }
-# IP-guard Safe Mode pass: if it kept anything, switched a service back on, or was running at all, it fought back.
-# One more automatic Safe Mode round (its services are off now), then the recovery screen (BUANG.bat).
 $IpgRoundFile = Join-Path $QuarantineRoot 'ipguard-safe-round.txt'
 if ($Fix -and ($SafeAuto -or $env:WAZIP_TEST_IPG_SAFE)) {
   if ($IpgParts -and $IpgHigh -and -not $IpgNoAuto -and -not $IpgPending) {
@@ -4067,9 +3807,8 @@ if ($Fix -and ($SafeAuto -or $env:WAZIP_TEST_IPG_SAFE)) {
 }
 # Self-protected leftovers (ManageEngine MEARWService) block even Safe Mode. Write BUANG.bat for the
 # Windows recovery Command Prompt: there the infected Windows is not running, so nothing can block it.
-# It backs up and disables the blocked services in the offline registry and moves the blocked folders.
 $winreBat = $null
-# IP-guard waiting for Safe Mode: offline its services and files too (network filters only once netcfg unbound them).
+# IP-guard's network filters only once netcfg unbound them.
 $ipgSvcOff = @(); $ipgFileOff = @()
 if ($Fix -and ($IpgPending -or $IpgBlocked)) {
   $netLeft = @($IpgNetSvc.Keys | Where-Object { Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$_" })
@@ -4088,7 +3827,6 @@ if ($Fix -and ($script:SvcLeft -or $script:MeLeft -or $ipgSvcOff -or $ipgFileOff
       'set S=HKLM\WAZOFF\ControlSet00%CS%\Services') { $b.Add($l) }
     foreach ($n in @($script:SvcLeft) + $ipgSvcOff | Select-Object -Unique) { $b.Add("call :off `"$n`"") }
     if ($script:MeLeft) {
-      # Every ManageEngine service and driver, including the self-protection driver whatever its name.
       foreach ($w in 'ManageEngine', 'UEMS', 'AdventNet', 'DesktopCentral', 'Zoho') { $b.Add("for /f `"tokens=5 delims=\`" %%a in ('reg query %S% /s /f $w /d ^| find `"HKEY_`"') do call :off `"%%a`"") }
       foreach ($w in 'MEARW', 'MEEDR', 'DCFA', 'uesAgent') { $b.Add("for /f `"tokens=5 delims=\`" %%a in ('reg query %S% /f $w /k ^| find `"HKEY_`"') do call :off `"%%a`"") }
     }
@@ -4135,9 +3873,7 @@ if ($infected.Count) {
     Say "Windows tak bagi tool buang pengecualian antivirus ni: $($script:DefExclLeft -join ', '). Buang sendiri: Windows Security > Virus & threat protection > Manage settings > Exclusions > Add or remove exclusions > tekan setiap satu > Remove. Lepas tu restart dan jalankan tool ni semula." `
         "Windows would not let the tool remove these antivirus exclusions: $($script:DefExclLeft -join ', '). Remove them yourself: Windows Security > Virus & threat protection > Manage settings > Exclusions > Add or remove exclusions > click each one > Remove. Then restart and run this tool again." Red
   }
-  # Only real exclusions: a plain 'Defender detected' finding means Defender did see it (WAZ-CD9VY, Nov 2026).
   $exclF = @($Findings | Where-Object { ($_.Kind -eq 'DefExcl' -and -not $_.Extra.Sweep) -or $_.Detail -match 'told to ignore' -or $_.Target -match '^Defender exclusion added' })
-  # Exclusions made by a Windows/Office crack are not the malware's doing (WAZ-EZJDZ, Nov 2026: only KMSAuto ones).
   if ($exclF.Count -and -not @($exclF | Where-Object { "$($_.Target)" -notmatch $CrackRx }).Count) {
     Say 'Pengecualian antivirus ni dibuat oleh alat crack Windows/Office (contoh KMSAuto), bukan malware ZIP WhatsApp. Alat crack selalu bawa virus, jadi lebih selamat buang pengecualian tu dan guna Windows/Office yang sah.' `
         'These antivirus exclusions were made by a Windows/Office crack tool (for example KMSAuto), not by the WhatsApp ZIP malware. Cracks often carry malware, so it is safer to remove the exclusions and use genuine Windows/Office.' Yellow
@@ -4145,7 +3881,6 @@ if ($infected.Count) {
     Say 'Malware ni suruh Windows Defender abaikan dia, sebab tu scan antivirus nampak bersih. Lepas bersihkan dan restart, buat Full scan Windows Defender sekali lagi.' `
         'This malware told Windows Defender to ignore it, which is why antivirus scans looked clean. After cleaning and restarting, run a Windows Defender full scan again.' Yellow
   }
-  # ManageEngine services get their own message below; show the recovery steps only once.
   $svcOnly = @($script:SvcLeft | Where-Object { $script:MeLeft -notcontains $_ })
   if ($svcOnly) {
     Say "Windows tak bagi buang servis ni: $($svcOnly -join ', '). $safeMs Kemudian jalankan tool ni sekali lagi dan taip Y." `
@@ -4153,7 +3888,7 @@ if ($infected.Count) {
   } elseif ($script:NeedRestart -and -not $script:SvcLeft) {
     Say 'Servis jahat dah dibuang, tapi masih nampak sampai PC di-restart. RESTART dulu sebelum imbas semula.' 'Bad services are removed but stay listed until the PC restarts. RESTART before scanning again.' Yellow
   }
-  if ($Findings | Where-Object { $_.Kind -eq 'Service' -and $_.Severity -eq 'HIGH' -and $_.Detail -ne 'ManageEngine service' -and $_.Detail -ne 'IP-guard service' -and $_.Detail -notmatch '^(Ping32|UltraViewer)' }) {
+  if ($Findings | Where-Object { $_.Kind -eq 'Service' -and $_.Severity -eq 'HIGH' -and -not (Test-About $_ $RemovedTools) }) {
     Say 'Driver pembunuh antivirus dijumpai. Paling selamat: backup data & pasang semula Windows.' `
         'An antivirus-killer driver was found. Safest option: back up data and reinstall Windows.' Yellow
   }
@@ -4174,17 +3909,8 @@ if ($me -and $meRemove -and $Fix -and $script:MeLeft) {
     $w = if ($mo.Installed) { "dipasang $($mo.Installed.ToString('dd/MM/yyyy h:mm tt'))" } else { '' }
     Say "ManageEngine ni $w$(if ($mo.Server) { ", server $($mo.Server)" }). Bagi maklumat ni kat IT office." "This ManageEngine: $(if ($mo.Installed) { "installed $($mo.Installed.ToString('yyyy-MM-dd HH:mm'))" })$(if ($mo.Server) { ", server $($mo.Server)" }). Give this to office IT." Yellow
   }
-  Say 'PC office: ManageEngine biasanya IT syarikat yang pasang. Tunjuk skrin ni kat IT office dan tanya betul ke dia yang pasang. Kalau IT kata bukan, jalankan tool ni semula dan jawab 2 (sendiri).' `
-      'Office PC: company IT usually installs ManageEngine. Show this screen to your IT team and ask if they installed it. If they did not, run this tool again and answer 2 (personal).' Yellow
-} elseif ($me) {
-  $mo = $script:MeOrigin
-  if ($mo -and $mo.Installed -and $mo.Days -le 7) {
-    Say "AWAS: ManageEngine ni baru dipasang $($mo.Installed.ToString('dd/MM/yyyy h:mm tt')) ($($mo.Days) hari lepas). Kalau bukan IT office yang pasang masa tu, ini penggodam: jalankan tool ni semula, jawab 2 (sendiri) dan taip Y." `
-        "WARNING: this ManageEngine was installed $($mo.Installed.ToString('yyyy-MM-dd HH:mm')) ($($mo.Days) days ago). If office IT did not install it then, it is the attacker: run this tool again, answer 2 (personal) and type Y." Red
-  }
-  if ($mo -and $mo.Server) { Say "Server ManageEngine ni: $($mo.Server). Tanya IT office kalau itu server mereka." "This ManageEngine's server: $($mo.Server). Ask office IT whether that is their server." Yellow }
-  Say 'ManageEngine dijumpai. Kalau PC sendiri, jalankan tool ni semula dan jawab 2 (sendiri), tool akan buang dia. Atau buang sendiri: (1) pasang Bulk Crap Uninstaller (percuma, bcuninstaller.com), cari ManageEngine, klik kanan > Uninstall manually (uninstall biasa minta PIN hacker); (2) buka services.msc, set semua servis ManageEngine ke Disabled; (3) buka Task Scheduler, padam task ManageEngine; (4) restart dan imbas semula. Paling selamat: backup data & pasang semula Windows.' `
-      'ManageEngine found. If this is your own PC, run this tool again and answer 2 (personal); it will remove it. Or remove it yourself: (1) install Bulk Crap Uninstaller (free, bcuninstaller.com), find ManageEngine, right-click > Uninstall manually (normal uninstall asks for the attacker''s PIN); (2) open services.msc and set every ManageEngine service to Disabled; (3) open Task Scheduler and delete ManageEngine tasks; (4) restart and scan again. Safest: back up data and reinstall Windows.' Yellow
+  Say 'PC office: ManageEngine biasanya IT syarikat yang pasang. Tunjuk skrin ni kat IT office dan tanya betul ke dia yang pasang. Kalau IT kata bukan, jalankan tool ni semula tanpa -Owner Office dan taip Y.' `
+      'Office PC: company IT usually installs ManageEngine. Show this screen to your IT team and ask if they installed it. If they did not, run this tool again without -Owner Office and type Y.' Yellow
 }
 if ($Findings | Where-Object { $_.Target -match '^IP-guard' -and $_.Severity -eq 'HIGH' }) {
   if ($IpgNoAuto) {
@@ -4204,9 +3930,8 @@ if ($Findings | Where-Object { $_.Target -match '^IP-guard' -and $_.Severity -eq
         'IP-guard (a spy program) was found. It records the screen, typing, email and internet traffic. Type Y: the tool blocks its server, then restarts into Safe Mode by itself and removes it. Make sure you know your Windows account PASSWORD (not PIN).' Red
   }
 }
-# Changing the boot settings (safeboot) makes BitLocker ask for the 48-digit recovery key on the next start, and most
-# victims do not have it (Nov 2026). Pause BitLocker for the next two restarts (into Safe Mode and back); it turns
-# itself back on after that. No BitLocker, or a PC where it is off: nothing to do.
+# Changing the boot settings (safeboot) makes BitLocker ask for the 48-digit recovery key on the next start. Pause it for
+# the next two restarts (into Safe Mode and back); it turns itself back on after that.
 function Suspend-BitLockerForReboot {
   try {
     $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
@@ -4219,7 +3944,7 @@ function Suspend-BitLockerForReboot {
 }
 
 # A Windows update waiting for a restart cannot install in Safe Mode: Windows shows a black "Something didn't go as
-# planned. Undoing changes" screen for a long time (AFU, Nov 2026). Let the update finish with a normal restart first.
+# planned. Undoing changes" screen for a long time.
 function Test-UpdatePending {
   if ($env:WAZIP_TEST_SAFEAUTO_DRY) { return [bool]$env:WAZIP_TEST_UPDATEPENDING }
   $keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending',
@@ -4229,10 +3954,6 @@ function Test-UpdatePending {
   return (Test-Path -LiteralPath (Join-Path $env:windir 'WinSxS\pending.xml'))
 }
 
-# A pending update blocks Safe Mode. Users were told to "Update and restart" and ran the tool six more times over three
-# hours without restarting (WAZ-WXZB4..87HWG, Nov 2026). Offer to restart for them: Windows' own "Restart now" (it
-# installs the update), and the tool runs again by itself after the restart. If the update is still waiting after
-# that restart, open the Windows Update page instead of restarting in a loop.
 function Invoke-UpdateRestart {
   $mark = Join-Path $QuarantineRoot 'update-restart.txt'
   $dry = $env:WAZIP_TEST_SAFEAUTO_DRY
@@ -4269,19 +3990,14 @@ function Invoke-UpdateRestart {
   }
   Say 'PC akan restart dan siapkan update (boleh ambil 5-20 minit, JANGAN tutup PC). Lepas log masuk, tool ni jalan sendiri dan sambung bersihkan.' `
       'The PC restarts and finishes the update (5-20 minutes, do NOT switch it off). After you sign in, this tool runs by itself and carries on cleaning.' Yellow
-  # Windows' own "Restart now" installs the waiting update; a plain restart may skip it. Fall back to a plain restart.
+  # Windows' own "Restart now" installs the waiting update; a plain restart may skip it.
   & "$env:windir\System32\UsoClient.exe" RestartDevice 2>&1 | Out-Null
   Start-Sleep -Seconds 30
   & shutdown.exe /r /t 30 2>&1 | Out-Null
 }
 
-# Blocked leftovers: offer to restart into Safe Mode (the tool runs itself there) or into the recovery screen (BUANG.bat).
 function Start-SafeAuto {
-  # The online pass holds the evidence (running loader, its folder and task) and still has internet: offer the report
-  # now, before the reboot (AFU, Nov 2026: the first scan of WAZ-BCMF9 only arrived after Safe Mode and a re-scan).
-  # Not sent and not refused (no internet, no answer): keep it; the next normal run sends it (GMK9P/ED88Q, Nov 2026).
   # Only from normal Windows: in Safe Mode the boot setting is already on and must not be left behind.
-  # Checked before the report offer so the report shows it (WAZ-NGHRL/GKLA9, Nov 2026: report sent, no Safe Mode).
   $updPending = -not $SafeAuto -and (Test-UpdatePending)
   if (-not $updPending) { Remove-Item -LiteralPath (Join-Path $QuarantineRoot 'update-restart.txt') -Force -ErrorAction SilentlyContinue }
   if ($updPending) {
@@ -4293,6 +4009,7 @@ function Start-SafeAuto {
     $script:LastReportId = $null; $script:ReportDeclined = $false
     Invoke-ReportOfferCore
     $script:ReportOffered = $true
+    # Not sent and not refused (no internet, no answer): keep it for the next normal run.
     if (-not $script:LastReportId -and -not $script:ReportDeclined) { New-WazReport (Join-Path $QuarantineRoot "report-pending-$stamp.zip") | Out-Null }
   }
   if ($updPending) {
@@ -4300,8 +4017,6 @@ function Start-SafeAuto {
     Invoke-UpdateRestart
     return
   }
-  # Setup failed: say why, and give the recovery steps right here. "Follow the red steps above" pointed at nothing when
-  # only IP-guard was left (WAZ-PU7JW, Nov 2026: bcdedit step failed on a PC that tried Safe Mode seven times).
   $fail = {
     param($why)
     Remove-ItemProperty -LiteralPath $rk -Name '*WAZipSafeMode' -ErrorAction SilentlyContinue
@@ -4311,12 +4026,11 @@ function Start-SafeAuto {
   }
   $rk = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce'
   if ($env:WAZIP_TEST_SAFEAUTO_FAIL) { & $fail 'test bcdedit failure'; return }
-  # Sophos blocks the Safe Mode start entry as an attack (T1562.009) and the tool stops without a word
-  # (WAZ-2JCQL, Nov 2026): go straight to the recovery-screen steps, which Sophos does not see.
+  # Sophos blocks the Safe Mode start entry as an attack (T1562.009) and stops the tool without a word, but does not see the
+  # recovery-screen steps.
   if ($env:WAZIP_TEST_SOPHOS -or (Get-Service -Name 'SophosED', 'Sophos Endpoint Defense Service' -ErrorAction SilentlyContinue)) {
     & $fail 'antivirus Sophos sekat / Sophos antivirus blocks it'; return
   }
-  # Tests: record the decision instead of rebooting the machine.
   if ($env:WAZIP_TEST_SAFEAUTO_DRY) {
     Add-Content -LiteralPath $env:WAZIP_TEST_SAFEAUTO_DRY -Value "safeauto $stamp $($script:Recur)"
     Set-Content -LiteralPath $safeQFile -Value "queued $(Get-Date -Format o)" -ErrorAction SilentlyContinue; return
@@ -4344,7 +4058,7 @@ function Start-SafeAuto {
   Say "PC akan restart ke Safe Mode dalam $wait saat. Log masuk guna PASSWORD akaun Windows (bukan PIN). Tool akan jalan sendiri, kemudian restart ke Windows biasa. Kalau tersangkut dalam Safe Mode: skrin pemulihan > Troubleshoot > Advanced options > Command Prompt, taip bcdedit /deletevalue {default} safeboot dan Enter." `
       "The PC restarts into Safe Mode in $wait seconds. Sign in with your Windows account PASSWORD (not PIN). The tool runs by itself, then restarts into normal Windows. If stuck in Safe Mode: recovery screen > Troubleshoot > Advanced options > Command Prompt, type bcdedit /deletevalue {default} safeboot and press Enter." Yellow
   if (-not $ipg) { & shutdown.exe /r /f /t $wait; return }
-  # IP-guard puts itself back in the Safe Mode list within seconds (User D, Nov 2026): take it out, restart at once,
+  # IP-guard puts itself back in the Safe Mode list within seconds: take it out, restart at once,
   # and keep taking it out while Windows shuts down.
   Remove-IpgSafeBoot
   & shutdown.exe /r /f /t 0
@@ -4354,12 +4068,8 @@ function Start-SafeAuto {
 if ($SafeAuto) { Invoke-ReportOffer }
 $blocked = $Fix -and ($script:SvcLeft -or $script:MeLeft -or $IpgPending -or $IpgBlocked -or $env:WAZIP_TEST_MELEFT)
 # ManageEngine's anti-ransomware part (MEARWService) protects itself, so it always blocks the online clean-up.
-# 83ZM9, M2USF and DBUAY (Nov 2026) all stopped at "type 1"; only DBUAY went on to Safe Mode. Go there by itself.
 $meStuck = @(@($script:MeLeft) + @($script:SvcLeft) + @($env:WAZIP_TEST_MELEFT) | Where-Object { "$_" -match '(?i)MEARW' })
 if ($Fix -and -not $SafeAuto -and -not $script:Recur -and $meStuck.Count) { $script:Recur = 'ManageEngine self-protection blocks the clean-up' }
-# AFU, Dec 2026: no "type 1" choice when Windows blocks the clean-up either. The first screen already says the PC may
-# restart into Safe Mode by itself, and WAZ-NQLTR (21/12) stopped at the choice with IP-guard still running.
-# A Safe Mode that did not start last time keeps the choice, so such a PC is not sent into it again on every run.
 if ($blocked -and -not $SafeAuto -and -not $script:Recur -and -not $script:SafeMissed) { $script:Recur = 'Windows blocks the clean-up' }
 if ($SafeAuto -and $IpgAgain) {
   Start-SafeAuto
@@ -4410,16 +4120,14 @@ if ($SafeAuto -and $IpgAgain) {
       'After typing 1: DO NOT TOUCH ANYTHING. Only type your Windows account PASSWORD (not PIN) when Safe Mode asks. The tool does everything and restarts by itself.' Yellow
   Write-Host $Rule -ForegroundColor DarkCyan
   Write-Host ''
-  # Enter presses typed during the scan would answer this at once and skip the choice (user report, Nov 2026).
+  # Enter presses typed during the scan would answer this at once and skip the choice.
   try { $Host.UI.RawUI.FlushInputBuffer() } catch {}
   Write-Host '  Taip 1 dan Enter : ' -ForegroundColor Green -NoNewline
   $ans = ([string](Read-Host)).Trim()
   if ($ans -eq '1') { Start-SafeAuto }
 }
-# Windows Defender missing entirely (WAZ-EM38E, Nov 2026): a "Lite" Windows build or malware removed its service, so
-# Windows Security has nothing to switch on. AFU: offer to put it back. Microsoft's Windows 10 Update Assistant repairs
-# Windows in place (files and programs stay) and brings back Defender and Windows Update. The Defender-off policies are
-# removed first (a .reg copy is kept), or the repaired Defender would stay off. Windows 11 and Server are not handled.
+# Microsoft's Windows 10 Update Assistant repairs Windows in place (files and programs stay) and brings back Defender and
+# Windows Update. The Defender-off policies go first, or the repaired Defender would stay off.
 function Invoke-DefenderRepair {
   if (-not $script:DefMissing -or $SafeAuto -or $script:SafeQueued) { return }
   $test = $env:WAZIP_TEST_DEFREPAIR
@@ -4446,7 +4154,6 @@ function Invoke-DefenderRepair {
   try { $Host.UI.RawUI.FlushInputBuffer() } catch {}
   $ans = if ($test) { 'Y' } else { [string](Read-Host 'Taip Y dan Enter untuk pasang semula Windows Security (Type Y and Enter to put Windows Security back)') }
   if ($ans.Trim() -ne 'Y') { return }
-  # Defender-off policies first, with a copy so -Restore or IT can put them back.
   $pk = 'HKLM\SOFTWARE\Policies\Microsoft\Windows Defender'
   if (Test-Path -LiteralPath "Registry::$pk") {
     New-Item -ItemType Directory -Force -Path $QuarantineRoot | Out-Null
@@ -4488,9 +4195,7 @@ function Invoke-DefenderRepair {
       '  The Windows repair has started in the background. Leave the PC on; it restarts by itself. When done, run this tool again to check.' Green
 }
 
-# Windows Update switched off (WAZ-EM38E, Nov 2026: Windows 10 1703, never updated since 2017). AFU: offer to switch
-# it back on. Services back to Manual, the policies that stop updates removed (a .reg copy is kept). A WSUS server
-# set by company IT stays; only one pointing at this PC itself (a common blocker trick) is removed.
+# A WSUS server set by company IT stays; only one pointing at this PC itself (a common blocker trick) is removed.
 function Invoke-WindowsUpdateOn {
   if (-not $script:WuOff -or $SafeAuto -or $script:SafeQueued) { return }
   $test = $env:WAZIP_TEST_WUFIX
@@ -4538,7 +4243,6 @@ function Invoke-WindowsUpdateOn {
 if ($Fix -or -not $high.Count -or $env:WAZIP_TEST_WUFIX) { Invoke-WindowsUpdateOn }
 if ($Fix -or -not $high.Count) { Invoke-DefenderRepair }
 Stop-Transcript | Out-Null
-# Report offer after the clean-up run, or after a scan the launcher will not follow with Y (warnings only).
 if (-not $SafeAuto -and -not $script:SafeQueued -and ($Fix -or -not $high.Count)) { Invoke-ReportOffer }
 # Drop Enter presses typed during the scan so they do not answer the launcher's Y question.
 if (-not $Fix) { try { $Host.UI.RawUI.FlushInputBuffer() } catch {} }

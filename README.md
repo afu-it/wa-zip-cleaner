@@ -268,7 +268,7 @@ Kalau tool ni bagi amaran pasal program kawalan jauh yang anda tak pernah pasang
 4. Klik kanan nama tu, pilih **Uninstall manually**. Program ni buang fail, servis dan registry tanpa minta PIN.
 5. Restart PC, pastu jalankan tool ni sekali lagi.
 
-Untuk ManageEngine, lagi senang: jalankan tool ni dan jawab **2** (PC sendiri). Tool akan paksa buang dia. Lepas tu, boleh juga email support ManageEngine dan bagitau akaun mereka digunakan oleh hacker untuk kawal PC anda, supaya mereka boleh tutup akaun hacker tu.
+Untuk ManageEngine, lagi senang: jalankan tool ni dan taip **Y**. Tool akan paksa buang dia. Lepas tu, boleh juga email support ManageEngine dan bagitau akaun mereka digunakan oleh hacker untuk kawal PC anda, supaya mereka boleh tutup akaun hacker tu.
 
 Ada orang cadang GMER untuk buang ManageEngine. Kami tak cadangkan, sebab GMER dah lama tak dikemas kini dan tak sesuai untuk Windows 11. Guna tool ni atau Bulk Crap Uninstaller.
 
@@ -341,7 +341,7 @@ IOC: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). Laporan kes (dapatan da
 Projek ni free dan open source. Sesiapa pun boleh tolong: developer, vibecoder, orang cybersecurity Malaysia.
 
 - Jumpa versi baru malware ni? Buka [Issue](https://github.com/afu-it/wa-zip-cleaner/issues), bagi hash atau link VirusTotal/Triage. Jangan upload fail malware terus.
-- Reti code? Tambah detection dalam `wa-zip-cleaner.ps1` atau rule dalam `winos4-whatsapp.yar`, buka Pull Request. Pastikan test lulus.
+- Reti code? Tambah detection dalam `wa-zip-cleaner.ps1` atau rule dalam `winos4-whatsapp.yar`, buka Pull Request. Jalankan `./check` (Mac atau Linux) sebelum tu; test Windows jalan sendiri dalam Pull Request.
 - Reti tulis atau design? Tolong baiki panduan ni, translate, atau buat poster amaran.
 - Orang security? Semak [docs/REPORT.md](docs/REPORT.md), atau share IOC ke MalwareBazaar/ThreatFox.
 

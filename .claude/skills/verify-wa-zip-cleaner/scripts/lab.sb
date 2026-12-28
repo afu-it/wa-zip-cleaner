@@ -1,0 +1,10 @@
+; What a program inside the lab may touch on this Mac: its own PC folder, and nothing else of the user's.
+; No internet at all, so a report, a sample or a download can never leave.
+(version 1)
+(allow default)
+(deny network-outbound (remote ip "*:*"))
+(deny file-write* (subpath "/Users") (subpath "/Volumes") (subpath "/Applications") (subpath "/Library") (regex #"^/dev/r?disk"))
+(allow file-write* (subpath (param "PC")))
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (regex #"^/dev/r?disk"))
+(allow file-read-metadata (subpath "/Users"))
+(allow file-read* (subpath (param "PC")) (subpath (param "WINE")))

@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Runs the real cleaner on made-up Windows PCs on this Mac. See ../SKILL.md."""
+import argparse, collections, hashlib, html, inspect, os, re, selectors, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+TOOLS, LAB = ROOT / '.tools', ROOT / '.lab'
+WINE = TOOLS / 'wine/Wine Devel.app/Contents/Resources/wine/bin'
+CHROME = TOOLS / 'chrome/chrome-headless-shell-mac-arm64/chrome-headless-shell'
+USER = 'klinik'
+SHIPPED = ['MULA-SINI.bat', '1-SCAN-IMBAS.bat', '2-CLEAN-BERSIH.bat', '3-RESTORE-PULIH.bat', 'run.ps1', 'wa-zip-cleaner.ps1', 'data', 'tests']
+APP = f'C:\\Users\\{USER}\\Desktop\\wa-zip-cleaner'
+DECLINE = [('Press any key', ''), ('Enter je untuk tak hantar', ''), ('Taip  Y  dan tekan Enter untuk BERSIHKAN', '')]  # answered by themselves: pauses, and every offer
+ANSI = re.compile(r'\x1b\[([0-9;]*)m|\x1b\[[0-9;]*[A-Za-z]')
+
+
+def say(text): print(text, flush=True)
+def die(text): sys.exit(f'verify: {text}')
+def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class PC:
+    """One made-up PC: a Wine folder with its own C: drive."""
+    def __init__(self, name, home=None):
+        self.name, self.dir = name, home or LAB / 'pcs' / name
+        self.c = self.dir / 'pfx/drive_c'
+
+    def path(self, windows): return self.c / windows[3:].replace('\\', '/')
+
+    def command(self, *args): return ['sandbox-exec', '-D', f'PC={self.dir}', '-D', f'WINE={TOOLS / "wine"}', '-f', str(HERE / 'lab.sb'), str(WINE / args[0]), *args[1:]]
+
+    def env(self, **more):
+        return {'PATH': '/usr/bin:/bin', 'HOME': str(self.dir / 'home'), 'USER': USER, 'LOGNAME': USER, 'LANG': 'en_US.UTF-8',
+                'WINEPREFIX': str(self.dir / 'pfx'), 'WINEDEBUG': '-all',
+                # wininet: the made-up infection has a file of that name, and Wine would otherwise answer for it with its own.
+                'WINEDLLOVERRIDES': 'mshtml=;winemenubuilder.exe=d;wininet=n,b', 'MVK_CONFIG_LOG_LEVEL': '0',
+                'POWERSHELL_TELEMETRY_OPTOUT': '1', 'POWERSHELL_UPDATECHECK': 'Off', **more}
+
+    def wine(self, *args, timeout=300, **more):
+        """Runs a program and returns its exit code and output. Not through a pipe: a program it leaves running would hold the pipe open."""
+        with tempfile.TemporaryFile() as out:
+            code = subprocess.run(self.command(*args), env=self.env(**more), stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=self.dir, timeout=timeout).returncode
+            out.seek(0)
+            return code, out.read().decode('utf-8', 'replace').replace('\r\n', '\n')
+
+    def powershell(self, *args, timeout=600):
+        return self.wine('wine', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', *args, timeout=timeout)
+
+    def off(self):
+        if (self.dir / 'pfx').exists():
+            for flag in ('-k', '-w'): subprocess.run([str(WINE / 'wineserver'), flag], env=self.env(), stderr=subprocess.DEVNULL, timeout=60)
+
+    def files(self):
+        """Every file a person or a program put on this PC, with its SHA-256. Windows itself, the lab and scratch files are left out."""
+        skip = re.compile(r'^(lab|WazLab|WAZipQuarantine)/|^windows/(temp|logs|prefetch|inf|system32/(config|catroot|spool|winevt|LogFiles))/|/AppData/Local/(Microsoft/(PowerShell|CLR|Windows/(PowerShell|INetCache|History)))/|/Temp/(__PSScriptPolicyTest|waz-report-|waz-kes)', re.I)
+        out = {}
+        for d, _, names in os.walk(self.c):
+            for n in names:
+                p = Path(d, n); rel = str(p.relative_to(self.c))
+                if not skip.search(rel) and not p.is_symlink(): out[rel.lower()] = sha(p)  # Windows ignores case
+        return out
+
+
+def fingerprint():
+    parts = [HERE / n for n in ('LabHost.cs', 'WinStandIns.psm1', 'build-host.ps1')] + [TOOLS / n / '.sha256' for n in ('pwsh', 'pwsh-win', 'wine')]
+    return hashlib.sha256(b''.join(p.read_bytes() for p in parts) + inspect.getsource(setup).encode()).hexdigest()
+
+
+def setup():
+    if sys.platform != 'darwin' or os.uname().machine != 'arm64': die('the lab needs a Mac with Apple silicon')
+    if subprocess.run(['arch', '-x86_64', '/usr/bin/true'], stderr=subprocess.DEVNULL).returncode: die('Rosetta 2 is missing: softwareupdate --install-rosetta')
+    if shutil.disk_usage(ROOT).free < 10 * 2**30 and not (LAB / 'template').exists(): die('less than 10 GB free on this Mac')
+    subprocess.run([str(ROOT / 'tools/dev-deps.sh'), 'pwsh', 'pwsh-win', 'wine', 'chrome'], check=True)
+    final, mark = LAB / 'template', LAB / 'template/.made-from'
+    if mark.exists() and mark.read_text() == fingerprint(): return
+    say('Building the PC template (about half a minute)...')
+    pc = PC('template', LAB / 'template-new')
+    shutil.rmtree(pc.dir, ignore_errors=True)
+    (pc.dir / 'home').mkdir(parents=True)
+    try:
+        # .NET is off only here: otherwise Wine stops to ask about installing its own copy.
+        pc.wine('wineboot', '-i', WINEDLLOVERRIDES='mscoree,mshtml=;winemenubuilder.exe=d')
+        pc.off()
+        for link in (pc.dir / 'pfx/dosdevices').iterdir():
+            if link.name != 'c:': link.unlink()  # D: to Z: point at this Mac's own disks
+        sys32 = pc.c / 'windows/system32'
+        known = {sha(p) for d in (pc.c / 'windows', sys32, pc.c / 'windows/syswow64') for p in d.iterdir() if p.is_file() and p.suffix.lower() in ('.exe', '.dll', '.sys', '.cpl', '.ocx')}
+        known |= {sha(p) for p in (sys32 / 'drivers').glob('*.sys')}
+        state = pc.c / 'WazLab'; state.mkdir()
+        (state / 'ms-hashes.txt').write_text('\n'.join(sorted(known)))
+        (state / 'wmi-AntiVirusProduct.json').write_text('[{"displayName": "Windows Defender", "productState": 397568}]')
+        subprocess.run(['cp', '-Rc', str(TOOLS / 'pwsh-win'), str(pc.c / 'lab')], check=True)
+        for gone in ('CimCmdlets', 'PSReadLine'): shutil.rmtree(pc.c / 'lab/Modules' / gone)
+        module = pc.c / 'lab/Modules/WinStandIns'; module.mkdir()
+        shutil.copy(HERE / 'WinStandIns.psm1', module)
+        subprocess.run([str(TOOLS / 'pwsh/pwsh'), '-NoProfile', '-File', str(HERE / 'build-host.ps1'), '-Out', str(pc.dir)], check=True)
+        shutil.move(pc.dir / 'pwsh.dll', pc.c / 'lab/pwsh.dll')
+        shutil.move(pc.dir / 'curl.exe', sys32 / 'curl.exe')
+        # powershell.exe is PowerShell's own starter, with the name of the program it loads pointed at the lab.
+        starter, old, new = (pc.c / 'lab/pwsh.exe').read_bytes(), b'pwsh.dll\0', b'..\\..\\..\\..\\lab\\pwsh.dll\0'
+        if starter.count(old) != 1: die('this pwsh.exe does not name pwsh.dll exactly once')
+        at = starter.index(old); ps = sys32 / 'WindowsPowerShell/v1.0'; ps.mkdir(parents=True, exist_ok=True)
+        (ps / 'powershell.exe').write_bytes(starter[:at] + new + starter[at + len(new):])
+        shutil.copy(sys32 / 'subst.exe', sys32 / 'net.exe')  # "net session" only has to succeed, as it does for an administrator
+        (pc.dir / '.made-from').write_text(fingerprint())
+    except BaseException:
+        pc.off(); raise
+    shutil.rmtree(final, ignore_errors=True)
+    pc.dir.rename(final)
+
+
+def launch(name, infected=False, tool=None):
+    setup()
+    pc = PC(name)
+    if pc.dir.exists(): die(f"PC '{name}' already exists: verify cleanup {name}")
+    pc.dir.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['cp', '-Rc', str(LAB / 'template'), str(pc.dir)], check=True)
+    app = pc.path(APP); app.mkdir(parents=True)
+    for item in SHIPPED: subprocess.run(['cp', '-R', str(ROOT / item), str(app / item)], check=True)
+    if tool: shutil.copy(tool, app / 'wa-zip-cleaner.ps1')
+    for script in ['plant-clean.ps1'] + (['simulate-infection.ps1'] if infected else []):
+        before = pc.files()
+        code, out = pc.powershell('-File', f'{APP}\\tests\\{script}')
+        if code or not re.search(r'planted\.', out): die(f'{script} failed ({code}):\n{out[-3000:]}')
+        after = pc.files()
+        (pc.dir / f'{script}.planted').write_text(''.join(f'{h}  {f}\n' for f, h in sorted(after.items()) if before.get(f) != h))
+    return pc
+
+
+def doctor(pc=None):
+    setup()
+    probe = pc or PC('template', LAB / 'template')
+    code, out = probe.powershell('-Command', "$v = Get-CimInstance Win32_OperatingSystem; \"$($v.Caption) $($v.BuildNumber)\"; (Get-Service EventLog).Status; (New-Object Net.Sockets.TcpClient).ConnectAsync('1.1.1.1', 443).Wait(3000)", timeout=120)
+    good = 'Windows 10 Pro' in out and 'Running' in out
+    alone = 'True' not in out.splitlines()
+    say(f'{"ok  " if good else "FAIL"} Windows programs run: {out.splitlines()[0] if out else code}')
+    say(f'{"ok  " if alone else "FAIL"} no internet from inside')
+    if pc:
+        same = sha(pc.path(f'{APP}\\wa-zip-cleaner.ps1')) == sha(ROOT / 'wa-zip-cleaner.ps1')
+        say(f'{"ok  " if same else "FAIL"} the PC has the cleaner from this checkout'); good &= same
+    else: probe.off()
+    return good and alone
+
+
+def drive(pc, starter, answers, evidence, label, quiet=180):
+    """Double-clicks a .bat file and types each answer only once its question is on screen. Returns the screen text.
+    A window that prints nothing for `quiet` seconds is waiting for an answer nobody gave: it is closed and reported."""
+    evidence.mkdir(parents=True, exist_ok=True)
+    p = subprocess.Popen(pc.command('wine', 'cmd.exe', '/c', f'{APP}\\{starter}'), env=pc.env(), cwd=pc.dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    os.set_blocking(p.stdout.fileno(), False)
+    wait = selectors.DefaultSelector(); wait.register(p.stdout, selectors.EVENT_READ)
+    raw, seen, left, last = b'', 0, list(answers), time.time()
+    while True:
+        if time.time() - last > quiet:
+            say(f'  stuck for {quiet}s at: {ANSI.sub("", raw.decode("utf-8", "replace")).strip().splitlines()[-1]}')
+            pc.off(); p.kill(); break
+        if wait.select(1):
+            chunk = p.stdout.read()
+            if chunk: raw += chunk; last = time.time()
+            elif chunk == b'': break
+        text = raw.decode('utf-8', 'replace')
+        for pair in left + DECLINE:
+            ask, answer = pair
+            at = text.find(ask, seen)
+            if at < 0: continue
+            time.sleep(0.5)
+            try: p.stdin.write(answer.encode() + b'\r\n'); p.stdin.flush()
+            except BrokenPipeError: pass
+            seen = at + len(ask)
+            raw += f'\x1b[96m{answer}\x1b[0m\n'.encode() if answer else b'\n'
+            if pair in left: left.remove(pair)
+            break
+    p.wait()
+    text = raw.decode('utf-8', 'replace').replace('\r\n', '\n')
+    plain = ANSI.sub('', text)
+    (evidence / f'{label}.txt').write_text(plain)
+    pictures(text, evidence, label)
+    for ask, _ in left: say(f'  not asked: {ask!r}')
+    return plain
+
+
+def pictures(text, evidence, label):
+    """One picture per screen: the text from one ruled title to the next, at most 60 lines."""
+    lines = text.split('\n')
+    bare = [ANSI.sub('', l) for l in lines]
+    starts = [0] + [i - 2 for i in range(9, len(lines)) if re.match(r' {6}\S.*  \(', bare[i]) and '____' in bare[i - 2]]
+    page = []
+    for n, a in enumerate(starts):
+        part = lines[a:starts[n + 1] if n + 1 < len(starts) else len(lines)]
+        name = re.sub(r'[^A-Za-z0-9]+', '-', ANSI.sub('', part[2] if n else 'mula').split('(')[0]).strip('-').lower()
+        shown = part if len(part) <= 60 else part[:40] + [f'\x1b[90m   ... {len(part) - 60} more lines in {label}.txt ...\x1b[0m'] + part[-20:]
+        page.append((f'{label}-{n}-{name}', shown))
+    colour = {**dict(zip(range(30, 38), '#0c0c0c #c50f1f #13a10e #c19c00 #0037da #881798 #3a96dd #cccccc'.split())), **dict(zip(range(90, 98), '#767676 #e74856 #16c60c #f9f1a5 #3b78ff #b4009e #61d6d6 #f2f2f2'.split()))}
+    for name, part in page:
+        body, style = '', ''
+        for l in part:
+            at = 0
+            for m in ANSI.finditer(l):
+                body += f'<span style="{style}">{html.escape(l[at:m.start()])}</span>'; at = m.end()
+                codes = [int(c) for c in (m.group(1) or '0').split(';') if c]
+                style = ''.join(f'color:{colour[c]};' if c in colour else f'background:{colour[c - 10]};' if c - 10 in colour else '' for c in codes)
+            body += f'<span style="{style}">{html.escape(l[at:])}</span>\n'
+        rows = sum(1 + len(ANSI.sub('', l)) // 118 for l in part)
+        page_file = LAB / 'shot.html'
+        page_file.write_text(f'<meta charset="utf-8"><body style="margin:0;background:#0c0c0c"><pre style="margin:16px;width:120ch;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/18px Menlo,monospace;color:#ccc">{body}</pre>')
+        subprocess.run([str(CHROME), f'--user-data-dir={LAB / "chrome-profile"}', '--disable-gpu', '--in-process-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', f'--window-size=1050,{rows * 18 + 40}',
+                        f'--screenshot={evidence / (name + ".png")}', page_file.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=True)
+        page_file.unlink()
+
+
+class Proof:
+    def __init__(self): self.dir = LAB / 'evidence' / time.strftime('%Y%m%d-%H%M%S'); self.dir.mkdir(parents=True); self.bad = 0; self.log = []
+    def check(self, ok, text):
+        line = f'{"PASS" if ok else "FAIL"} {text}'; self.bad += not ok; self.log.append(line); say(line)
+        (self.dir / 'result.txt').write_text('\n'.join(self.log) + '\n')
+
+
+# Planted beside the infection and rightly left alone: a normal document, the plant script's own notes, and the genuine
+# programs (Kafan input method, Thunder, Selenium) that do nothing once the fake DLL or driver next to them is gone.
+NOT_BAD = re.compile(r'normal-document\.pdf$|drivers/etc/hosts$|/temp/dp\.txt$|kafaninputservice\.exe$|thunder\.exe$|webdriver\.dll$')
+
+
+def changed(before, after): return sorted(f for f in before if after.get(f) != before[f])
+def few(names): return '; '.join(names[:5]) + (f' and {len(names) - 5} more' if len(names) > 5 else '')
+
+
+def prove_clean(proof, tool, answers):
+    pc = launch('clean', tool=tool)
+    before = pc.files()
+    good = [l.split('  ', 1)[1] for l in (pc.dir / 'plant-clean.ps1.planted').read_text().splitlines()]
+    screen = drive(pc, 'MULA-SINI.bat', answers, proof.dir, 'clean-scan')
+    proof.check('PC BERSIH' in screen and 'BERSIH! Tiada malware dijumpai' in screen, 'clean PC: the scan ends in PC BERSIH')
+    drive(pc, '2-CLEAN-BERSIH.bat', answers, proof.dir, 'clean-fix')
+    hurt = changed(before, pc.files())
+    proof.check(not hurt, f'clean PC: nothing of {len(before)} files changed, the {len(good)} look-alikes included {few(hurt)}')
+    pc.off()
+
+
+def prove_infected(proof, tool, answers):
+    pc = launch('infected', infected=True, tool=tool)
+    planted = dict(reversed(l.split('  ', 1)) for l in (pc.dir / 'simulate-infection.ps1.planted').read_text().splitlines())
+    before = pc.files()
+    good = {f: h for f, h in before.items() if f not in planted}
+    bad = {f: h for f, h in planted.items() if f in before and not NOT_BAD.search(f)}
+    screen = drive(pc, 'MULA-SINI.bat', [('Taip  Y  dan tekan Enter', 'Y'), *answers], proof.dir, 'infected-scan-and-Y')
+    proof.check('BAHAYA DIJUMPAI' in screen, 'infected PC: the scan ends in BAHAYA DIJUMPAI and asks for Y')
+    proof.check('KUARANTIN SIAP' in screen, 'infected PC: Y runs the clean-up to KUARANTIN SIAP')
+    after = pc.files()
+    kept = collections.Counter(sha(p) for p in (pc.c / 'WAZipQuarantine').rglob('*') if p.is_file())
+    stays = sorted(f for f in bad if f in after)
+    proof.check(len(bad) > 30 and not stays, f'infected PC: {len(bad) - len(stays)} of {len(bad)} planted bad files removed {few(stays)}')
+    lost = collections.Counter(h for f, h in bad.items() if f not in after) - kept
+    proof.check(not lost, f'infected PC: every removed file is kept in quarantine, byte for byte {few([f for f, h in bad.items() if h in lost])}')
+    hurt = changed(good, after)
+    proof.check(not hurt, f'infected PC: none of the {len(good)} good files changed {few(hurt)}')
+    screen = drive(pc, 'MULA-SINI.bat', answers, proof.dir, 'infected-second-scan')
+    proof.check('BAHAYA DIJUMPAI' not in screen and 'KEPUTUSAN' in screen, 'infected PC: the second scan finds no BAHAYA')
+    manifest = sorted((pc.c / 'WAZipQuarantine').rglob('manifest.json'))[0]
+    windows = 'C:\\' + str(manifest.relative_to(pc.c)).replace('/', '\\')
+    drive(pc, '3-RESTORE-PULIH.bat', [('>', windows)], proof.dir, 'restore')
+    missing = changed(bad, pc.files())
+    proof.check(not missing, f'restore: every removed file is back, byte for byte {few(missing)}')
+    pc.off()
+
+
+def suite(name, evidence):
+    script, _, part = name.partition('-extra-')
+    pc = launch('suite')
+    code, out = pc.powershell('-File', f'{APP}\\tests\\{script + "-extra" if part else name}.ps1', *(['-Part', part] if part else []), timeout=3600)
+    plain = ANSI.sub('', out); (evidence / f'{name}.txt').write_text(plain)
+    pc.off()
+    say('\n'.join(l for l in plain.splitlines() if l.startswith('FAIL')))
+    say(f'{len(re.findall("^PASS", plain, re.M))} passed, {len(re.findall("^FAIL", plain, re.M))} failed, exit {code}. Full text: {evidence / (name + ".txt")}')
+    return code == 0
+
+
+def cleanup(name=None):
+    for d in [LAB / 'pcs' / name] if name else [*(LAB / 'pcs').glob('*'), LAB / 'template-new', LAB / 'chrome-profile']:
+        if d.exists(): PC(d.name, d).off(); shutil.rmtree(d); say(f'removed {d.name}')
+    say(f'evidence kept in {LAB / "evidence"}')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__); sub = ap.add_subparsers(dest='do', required=True)
+    answer = dict(action='append', default=[], type=lambda x: tuple(x.rsplit('=', 1)), metavar='QUESTION=TEXT', help='type TEXT when QUESTION appears')
+    sub.add_parser('setup', help='download the pinned tools and build the PC template')
+    a = sub.add_parser('doctor', help='is the lab, or one PC in it, fit to drive?'); a.add_argument('pc', nargs='?')
+    a = sub.add_parser('launch', help='make a new PC'); a.add_argument('pc'); a.add_argument('--infected', action='store_true')
+    a = sub.add_parser('drive', help='double-click a .bat file and answer its questions'); a.add_argument('pc'); a.add_argument('bat')
+    a.add_argument('--answer', **answer)
+    a = sub.add_parser('powershell', help='run a command inside a PC'); a.add_argument('pc'); a.add_argument('command')
+    a = sub.add_parser('prove', help='the whole journey on fresh PCs, with evidence'); a.add_argument('which', nargs='?', choices=['clean', 'infected', 'all'], default='all')
+    a.add_argument('--tool', help='another version of wa-zip-cleaner.ps1, to show that a proof fails on an old mistake')
+    a.add_argument('--answer', **answer)
+    a = sub.add_parser('suite', help='one of the Windows suites in tests/, unchanged, inside a fresh PC'); a.add_argument('name', choices=['run-e2e', *(f'run-extra-{n}' for n in range(1, 5))])
+    sub.add_parser('map', help='does the feature map name every screen?')
+    a = sub.add_parser('cleanup', help='switch off and delete PCs; evidence stays'); a.add_argument('pc', nargs='?')
+    o = ap.parse_args()
+    if o.do == 'setup': setup(); say('ready')
+    elif o.do == 'doctor': sys.exit(not doctor(PC(o.pc) if o.pc else None))
+    elif o.do == 'launch': say(launch(o.pc, o.infected).dir)
+    elif o.do == 'drive':
+        proof = Proof(); say(drive(PC(o.pc), o.bat, o.answer, proof.dir, Path(o.bat).stem)); say(f'evidence: {proof.dir}')
+    elif o.do == 'powershell': code, out = PC(o.pc).powershell('-Command', o.command); say(out); sys.exit(code)
+    elif o.do == 'prove':
+        proof = Proof()
+        try:
+            if o.which != 'infected': cleanup('clean'); prove_clean(proof, o.tool, o.answer)
+            if o.which != 'clean': cleanup('infected'); prove_infected(proof, o.tool, o.answer)
+        finally:
+            for n in ('clean', 'infected'): PC(n).off()
+        say(f'evidence: {proof.dir}'); sys.exit(bool(proof.bad))
+    elif o.do == 'suite': cleanup('suite'); sys.exit(not suite(o.name, Proof().dir))
+    elif o.do == 'map':
+        gaps = subprocess.run([str(TOOLS / 'pwsh/pwsh'), '-NoProfile', '-File', str(HERE / 'map-check.ps1')], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+        say(gaps or 'the map names every screen'); sys.exit(bool(gaps))
+    elif o.do == 'cleanup': cleanup(o.pc)
+
+
+if __name__ == '__main__': main()

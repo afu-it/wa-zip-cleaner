@@ -1,5 +1,4 @@
-# Extra coverage: hash matching, loaded fake rime.dll, ardrv/OPSWAT, ManageEngine,
-# locked files, and the double-click .bat launchers. Harmless stand-ins only.
+# Harmless stand-ins only.
 # -Part 1|2|3|4 runs a quarter of the checks (each part plants what it needs and cleans up);
 # 0 (the default) runs everything in one go.
 param([ValidateSet(0, 1, 2, 3, 4)][int]$Part = 0)
@@ -11,11 +10,11 @@ $fail = 0
 $env:WAZIP_NO_PROMPT = '1'
 # Never reboot the runner into Safe Mode: the tool writes its decision here instead.
 $safeDry = "$env:TEMP\waz-safeauto.txt"
-# Runners can ship with UAC off; switched off it is now always HIGH, so start every check from the Windows default.
+# Runners can ship with UAC off; switched off it is always HIGH, so start every check from the Windows default.
 $uacK = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Set-ItemProperty -LiteralPath $uacK -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord; Set-ItemProperty -LiteralPath $uacK -Name EnableLUA -Value 1 -Type DWord
 $env:WAZIP_TEST_SAFEAUTO_DRY = $safeDry
-# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one (v137).
+# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one.
 $mp0 = Get-MpPreference -ErrorAction SilentlyContinue
 $env:WAZIP_TEST_KEEP_EXCL = (@($mp0.ExclusionPath) + @($mp0.ExclusionProcess) + @($mp0.ExclusionExtension) + @($mp0.ExclusionIpAddress) | Where-Object { $_ }) -join ';'
 $env:WAZIP_TIMING = '1'
@@ -53,10 +52,14 @@ function Start-Encoded($script) {
   $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
   Start-Process powershell -ArgumentList '-NoProfile', '-EncodedCommand', $enc -WindowStyle Hidden -PassThru
 }
+$runU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Set-RunValue([string]$name, [string]$value) {
+  if (-not (Test-Path $runU)) { New-Item -Path $runU -Force | Out-Null }
+  Set-ItemProperty -Path $runU -Name $name -Value $value
+}
 function InPart($n) { $Part -eq 0 -or $Part -eq $n }
 if ($Part) { Write-Host "Running part $Part of 4" -ForegroundColor Cyan }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-# A real zip holding the named entries, so the tool can look inside it.
 function New-TestZip($path, [string[]]$entries) {
   Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
   $z = [IO.Compression.ZipFile]::Open($path, 'Create')
@@ -66,7 +69,6 @@ function New-TestZip($path, [string[]]$entries) {
 
 if (InPart 1) {
 Write-Host '=== Plant ===' -ForegroundColor Cyan
-# A. Hash matching via test IOC file (random bytes, not malware)
 $hd = 'C:\Users\Public\HashTest'
 New-Item -ItemType Directory -Force -Path $hd, 'C:\ProgramData\OPSWAT' | Out-Null
 $bad = New-Object byte[] 5003; (New-Object Random 1).NextBytes($bad); [IO.File]::WriteAllBytes("$hd\invoice-copy.dat", $bad)
@@ -80,7 +82,6 @@ $iocs = @(
 $iocs | ConvertTo-Json | Out-File -Encoding UTF8 "$env:TEMP\test-iocs.json"
 $env:WAZIP_TEST_IOCS = "$env:TEMP\test-iocs.json"
 
-# B. A process that has loaded a DLL named rime.dll from outside Program Files
 $rd = 'C:\Users\Public\RimeTest'
 New-Item -ItemType Directory -Force -Path $rd | Out-Null
 Copy-Item "$env:SystemRoot\System32\version.dll" "$rd\rime.dll"
@@ -91,38 +92,32 @@ Start-Sleep 900
 "@
 $rimeHost = Start-Encoded $loader
 
-# C. Driver services and a ManageEngine agent look-alike (never started)
 Set-Content "$env:SystemRoot\System32\drivers\ardrv.sys" 'dummy'
 & sc.exe create ardrv type= kernel start= demand binPath= "System32\drivers\ardrv.sys" | Out-Null
 & sc.exe create OpswatLegitTest type= kernel start= demand binPath= "C:\Program Files\OPSWAT\ardrv.sys" | Out-Null
 & sc.exe create MEUemsTest start= demand DisplayName= "ManageEngine UEMS - Agent" binPath= "$env:SystemRoot\System32\svchost.exe" | Out-Null
 
-# D. Lure file held open by a running process (stands in for malware resisting removal)
 $locked = "$dl\Click here to view7.zip"
 Set-Content "$dl\Reconciliation Invoice.zip" 'dummy'
 Set-Content "$dl\Rekonsiliasi Akun.zip" 'dummy'
-# MicroPoint chain under another ProgramData name, with its driver loaded from a .dat file (opt-in report, Nov 2026).
 $vlDir = "$env:ProgramData\WazVirtualLinux"
 New-Item -ItemType Directory -Force -Path $vlDir | Out-Null
 Set-Content "$vlDir\WinCombo.exe" 'dummy'; Set-Content "$vlDir\Security_Module.dat" 'dummy'
 & sc.exe create WazMsDriver type= kernel start= demand binPath= "$vlDir\Security_Module.dat" | Out-Null
-# WAZ-6PG72 (Dec 2026): OpenHardwareMonitor's WinRing0 loaded from a Temp\tmpXXXX.tmp file is not an antivirus killer.
 Set-Content "$env:TEMP\tmpA926.tmp" 'dummy'
 & sc.exe create WinRing0_1_2_0 type= kernel start= demand binPath= "$env:TEMP\tmpA926.tmp" | Out-Null
-# A VHD Explorer unpacked from a ZIP that was opened directly.
 $vhdUnzip = "$env:TEMP\3f2bdc19-2690-456d-b323-37b01a256dc4_Waz Test Lure.zip.dc4"
 New-Item -ItemType Directory -Force -Path $vhdUnzip | Out-Null
 Set-Content "$vhdUnzip\Waz Test Lure.vhd" 'dummy'
-# Same, in the <guid>_<name>.zip.<name>.zip\ shape that two clean-ups left behind as a warning (opt-in report, Nov 2026).
+# Explorer also uses the shape <guid>_<name>.zip.<name>.zip\.
 $vhdUnzip2 = "$env:TEMP\7b5e9327-c899-44e6-8733-29c21c690ee0_WazMys.zip.WazMys.zip"
 New-Item -ItemType Directory -Force -Path $vhdUnzip2 | Out-Null
 Set-Content "$vhdUnzip2\WazMys.vhd" 'dummy'
-# WPS Office unpacks a disk image opened from an archive to Temp\wpscompress\<guid>\<guid>\ (WAZ-LD2EW, Nov 2026).
+# WPS Office unpacks a disk image opened from an archive to Temp\wpscompress\<guid>\<guid>\.
 $wpsDir = "$env:TEMP\wpscompress\749106f9-6dc6-4c44-a301-c4c73bf6534e\235249ac-46fa-429e-a318-5d07c78f6074"
 New-Item -ItemType Directory -Force -Path $wpsDir | Out-Null
 Set-Content "$wpsDir\WazWps.img" 'dummy'
 Set-Content "$dl\WA-ABCDE-123-112026 (2)_9433.img" 'dummy'
-# A zip received in the WhatsApp Desktop app sits in its Transfers folder with no download mark (WAZ-LD2EW, Nov 2026).
 $waTr = "$env:LOCALAPPDATA\Packages\5319275A.WhatsAppDesktop_wazt0001\LocalState\Sessions\WAZTEST\Transfers\2026-46"
 New-Item -ItemType Directory -Force -Path $waTr | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -130,25 +125,21 @@ $waZipSrc = "$env:TEMP\waztr-src"; New-Item -ItemType Directory -Force -Path $wa
 Set-Content "$waZipSrc\Penyata.img" 'dummy'
 Remove-Item -LiteralPath "$waTr\Penyata Nov.zip" -Force -ErrorAction SilentlyContinue
 [IO.Compression.ZipFile]::CreateFromDirectory($waZipSrc, "$waTr\Penyata Nov.zip")
-# Hidden+System payload DLL in Temp from the same report.
 $hsDll = "$env:TEMP\hs_rt32_wazt0001.dll"
 Set-Content $hsDll 'dummy'
 (Get-Item -LiteralPath $hsDll -Force).Attributes = 'Hidden, System'
-# Developer files whose names contain a lure word must stay untouched (false positives from an opt-in report, Nov 2026).
 $devNpm = "$env:APPDATA\npm\node_modules\wazfake\lib"; $devDoc = "$env:USERPROFILE\Documents\WazDev"
 New-Item -ItemType Directory -Force -Path $devNpm, $devDoc | Out-Null
 Set-Content "$devNpm\checkProjectBilling.js" 'module.exports = function () { return 1 }'
 Set-Content "$devDoc\build_salary_deck.js" 'console.log("deck")'
 Set-Content "$devDoc\WorkflowsStepFailedResponse.js" 'export {}'
 Set-Content "$dl\Invoice Nov 2026.js" 'var s = new ActiveXObject("WScript.Shell");'
-# Defender caught the image inside a lure ZIP while Explorer unpacked it; the ZIP stays in a subfolder of Downloads.
 New-Item -ItemType Directory -Force -Path "$dl\wa" | Out-Null
 Set-Content "$dl\wa\Account Summary 0411.zip" 'dummy'
 $env:WAZIP_TEST_DEFDET = "Trojan:Win32/Malgent|file:_$env:TEMP\cca655ea-b3ee-49d8-bac2-64ce8eeda700_Account Summary 0411.zip.700\4.img"
 Set-Content $locked 'dummy'
 $lock = "`$f=[IO.File]::Open('$locked','Open','Read','None'); Start-Sleep 3600"
 $locker = Start-Encoded $lock
-# Wait until the fake rime.dll is really loaded before scanning.
 for ($i = 0; $i -lt 30; $i++) {
   $loaded = try { (Get-Process -Id $rimeHost.Id).Modules | Where-Object ModuleName -eq 'rime.dll' } catch { $null }
   if ($loaded) { break }
@@ -156,14 +147,13 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 Check ([bool]$loaded) 'test setup: fake rime.dll loaded in host process'
 
-# E. Renamed VHD lures, a generic VHD, and a WSL disk that must be ignored
 Set-Content "$dl\Notice.vhd" 'dummy'
 Set-Content "$dl\Other.vhdx" 'dummy'
 $wsl = Join-Path $env:LOCALAPPDATA 'Packages\CanonicalGroupLimited.Test\LocalState'
 New-Item -ItemType Directory -Force -Path $wsl | Out-Null
 Set-Content "$wsl\ext4.vhdx" 'dummy'
 
-# F. A process holding a TCP connection to a "known C2" (an odd loopback address, never the real one)
+# An odd loopback address, never a real attacker server.
 $env:WAZIP_TEST_C2 = '127.77.0.1'
 $srv = Start-Encoded "`$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Parse('127.77.0.1'),47123); `$l.Start(); `$c=`$l.AcceptTcpClient(); Start-Sleep 3600"
 Start-Sleep 2
@@ -173,20 +163,17 @@ for ($i = 0; $i -lt 20; $i++) {
   Start-Sleep 1
 }
 
-# G. Windows Defender told to skip a program and the fake Microsoft\Update folder (October 2026 wave)
 $stageDir = "$env:APPDATA\Microsoft\Update"
 $defOk = $false
 try {
   Add-MpPreference -ExclusionProcess 'QtsUpdater.exe' -ErrorAction Stop
   Add-MpPreference -ExclusionPath $stageDir -ErrorAction Stop
-  # Victim report 2026-10-28: wscript.exe excluded together with the whole user folder.
   Add-MpPreference -ExclusionProcess 'wscript.exe' -ErrorAction Stop
   Add-MpPreference -ExclusionPath 'C:\Users\WazExclTest' -ErrorAction Stop
   $defOk = @((Get-MpPreference).ExclusionProcess) -contains 'QtsUpdater.exe'
 } catch { Write-Host "Defender not available: $($_.Exception.Message)" }
 
-# H. LOLDrivers matches (random bytes listed in a test copy of the list), a remote-control
-# program service, and the Microsoft driver blocklist switched off. Nothing is loaded or started.
+# Random bytes listed in a test copy of the LOLDrivers list. Nothing is loaded or started.
 $drvDir = "$env:SystemRoot\System32\drivers"
 $mal = New-Object byte[] 4099; (New-Object Random 3).NextBytes($mal); [IO.File]::WriteAllBytes("$drvDir\wazlolm.sys", $mal)
 $vul = New-Object byte[] 4101; (New-Object Random 4).NextBytes($vul); [IO.File]::WriteAllBytes("$drvDir\wazlolv.sys", $vul)
@@ -195,27 +182,21 @@ $vul = New-Object byte[] 4101; (New-Object Random 4).NextBytes($vul); [IO.File]:
 @('sha256,kind,name',
   "$((Get-FileHash "$drvDir\wazlolm.sys").Hash.ToLower()),malicious,test-malicious.sys",
   "$((Get-FileHash "$drvDir\wazlolv.sys").Hash.ToLower()),vulnerable,test-vulnerable.sys") | Set-Content -Encoding ASCII "$env:TEMP\test-lol.csv"
-# Defender's own signed driver listed as vulnerable, as LOLDrivers lists KslD.sys (WAZ-TN9AR): never a finding.
 $wdDrv = "$drvDir\wd\WdFilter.sys"
 if (Test-Path -LiteralPath $wdDrv) { "$((Get-FileHash $wdDrv).Hash.ToLower()),vulnerable,wdfilter.sys" | Add-Content -Encoding ASCII "$env:TEMP\test-lol.csv" }
 $env:WAZIP_TEST_LOLDRIVERS = "$env:TEMP\test-lol.csv"
-# Vulnerable driver renamed in Temp (WAZ-P9WPT) vs one keeping its name; HWiNFO's signed Temp driver (WAZ-N5DZS).
 [IO.File]::WriteAllBytes("$env:TEMP\WazEmbeddedDrv.sys", $vul); [IO.File]::WriteAllBytes("$env:TEMP\test-vulnerable2.sys", $vul)
-# Same driver under the maker's other names, as the 360 Total Security installer unpacks it (WAZ-L9XTM).
 [IO.File]::WriteAllBytes("$env:TEMP\TestVulnerable_win10.sys", $vul); [IO.File]::WriteAllBytes("$env:TEMP\TestBox64_win10.sys", $vul)
 New-Item -ItemType Directory -Force -Path "$env:APPDATA\Microsoft" | Out-Null; [IO.File]::WriteAllBytes("$env:APPDATA\Microsoft\test-vulnerable3.sys", $vul)
 Copy-Item -LiteralPath "$drvDir\null.sys" -Destination "$env:TEMP\HWiNFO64A_999.SYS" -Force
 & sc.exe create HWiNFO_999 type= kernel start= demand binPath= "$env:TEMP\HWiNFO64A_999.SYS" | Out-Null
 Copy-Item -LiteralPath "$drvDir\null.sys" -Destination "$env:TEMP\GPU-Z-v99.sys" -Force
 & sc.exe create GPU-Z-v99 type= kernel start= demand binPath= "$env:TEMP\GPU-Z-v99.sys" | Out-Null
-# HWiNFO closed: its driver file is gone, only the stopped service entry is left.
 & sc.exe create HWiNFO_998 type= kernel start= demand binPath= "$env:SystemRoot\Temp\HWiNFO_x64_998.sys" | Out-Null
 & sc.exe create WazRmmTest start= demand binPath= "C:\Program Files (x86)\AnyDesk\AnyDesk.exe --service" | Out-Null
-# MSP360 and Faronics Deploy agents from phishing e-mails (Microsoft, Sep 2026).
 & sc.exe create WazMsp360Test start= demand binPath= "`"C:\Program Files\RMM Agent\RMM.Agent.exe`"" | Out-Null
 & sc.exe create WazCrdTest start= demand binPath= "`"C:\Program Files (x86)\Google\Chrome Remote Desktop\157.0.1.1\remoting_host.exe`"" | Out-Null
 & sc.exe create WazFaronicsTest start= demand binPath= "`"C:\Program Files\Faronics\Deploy\FaronicsDeployAgent.exe`"" | Out-Null
-# UltraViewer is always removed (AFU, Nov 2026): planted folder, service and Apps entry.
 $uvDir = 'C:\Program Files (x86)\UltraViewer'
 New-Item -ItemType Directory $uvDir -Force | Out-Null
 'harmless stand-in' | Set-Content -Encoding ASCII "$uvDir\UltraViewer_Service.exe"
@@ -229,8 +210,6 @@ New-ItemProperty -Path $ciKey -Name VulnerableDriverBlocklistEnable -Value 0 -Pr
 $wuKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\wuauserv'
 Set-ItemProperty -LiteralPath $wuKey -Name Start -Value 4
 
-# I. Browser tricks: an extension forced in by policy, a Chrome shortcut that loads a hidden
-# extension, and an extension loaded from a folder.
 $polKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
 New-Item -Path $polKey -Force | Out-Null
 New-ItemProperty -Path $polKey -Name '1' -Value 'abcdefghijklmnopabcdefghijklmnop;https://example.invalid/update.xml' -Force | Out-Null
@@ -242,12 +221,10 @@ $s.Save()
 $prof = "$env:LOCALAPPDATA\Google\Chrome\User Data\Profile 7"
 New-Item -ItemType Directory -Force -Path $prof | Out-Null
 '{"extensions":{"settings":{"ponmlkjihgfedcbaponmlkjihgfedcba":{"location":4,"path":"C:\\Users\\Public\\ext"}}}}' | Set-Content -Encoding ASCII "$prof\Secure Preferences"
-# Y5JSV (Nov 2026): Windows PowerShell could not read the Preferences file; the folder-loaded extension must still show.
 $prof8 = "$env:LOCALAPPDATA\Google\Chrome\User Data\Profile 8"
 New-Item -ItemType Directory -Force -Path $prof8, 'C:\Users\Public\wazext8' | Out-Null
 '{}' | Set-Content -Encoding ASCII 'C:\Users\Public\wazext8\manifest.json'
 '{"extensions":{"settings":{"abcdefghijklmnopabcdefghijklmnop":{"location":4,"path":"C:\\Users\\Public\\wazext8"}}}, broken' | Set-Content -Encoding ASCII "$prof8\Preferences"
-# WAZ-AU7MZ (Dec 2026): extension loaded from a random mixed-case folder in AppData\Local, on a PC with other malware.
 $prof9 = "$env:LOCALAPPDATA\Google\Chrome\User Data\Profile 9"; $rndExt = "$env:LOCALAPPDATA\WqzUtRkPfaNvBxL"
 New-Item -ItemType Directory -Force -Path $prof9, $rndExt | Out-Null
 '{}' | Set-Content -Encoding ASCII "$rndExt\manifest.json"
@@ -329,7 +306,7 @@ $repDir = "$env:TEMP\waz-rep"
 New-Item -ItemType Directory -Force -Path $repDir | Out-Null
 $repJob = Start-Job {
   param($out)
-  # Never block for ever: a job stuck in GetContext() cannot be stopped and hangs the whole run (Windows 2025 runner, Nov 2026).
+  # Never block for ever: a job stuck in GetContext() cannot be stopped and hangs the whole run.
   $l = New-Object Net.HttpListener; $l.Prefixes.Add('http://127.0.0.1:8796/'); $l.Start()
   $wait = $l.GetContextAsync()
   if (-not $wait.Wait(180000)) { $l.Close(); 'stand-in inbox: no request within 3 minutes'; return }
@@ -408,7 +385,6 @@ Check ((Get-Content -Raw "$env:TEMP\x3.out") -match '@afwazan' -and (Get-ChildIt
 Remove-Item Env:\WAZIP_TEST_REPORT_DIR, Env:\WAZIP_TEST_REPORT_URL
 
 Write-Host '=== Force-remove ManageEngine ===' -ForegroundColor Cyan
-# Look-alike agent: folder, service, scheduled task and Apps entry (nothing real is installed).
 $meDir = "${env:ProgramFiles(x86)}\ManageEngine\UEMS_Agent"
 New-Item -ItemType Directory -Force -Path "$meDir\bin" | Out-Null
 Set-Content "$meDir\bin\dcagentservice.exe" 'dummy'
@@ -437,8 +413,7 @@ Check (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'Installed \d{4}-\d\d-\d\d
 Check (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'Its server: uems-test\.example') 'ManageEngine finding shows its server'
 Check (-not (Has $r 'Info' 'WARN' 'ManageEngine UEMS Agent' 'dummydomain')) 'ManageEngine placeholder server name is hidden'
 Check ($r.Code -eq 3) "warnings-only scan exits 3 (got $($r.Code))"
-# No office question since v132 (AFU, Dec 2026): without -Owner Office the agent is removed on every PC.
-# Earlier -Fix runs (no owner) already removed the forced-extension policy, so plant it again for this check.
+# Earlier -Fix runs already removed the forced-extension policy, so plant it again.
 New-Item -Path $polKey -Force | Out-Null
 New-ItemProperty -Path $polKey -Name '1' -Value 'abcdefghijklmnopabcdefghijklmnop;https://example.invalid/update.xml' -Force | Out-Null
 $r = Scan "$env:TEMP\x5.json" -Fix
@@ -455,7 +430,6 @@ Check (-not ((Get-Item $fwKey).GetValueNames() -contains 'WazMeFwTest')) 'Manage
 Check (Has $r 'RegValue' 'HIGH' 'ExtensionInstallForcelist\|1$') 'forced Chrome extension is HIGH with no owner given'
 Check (-not ((Get-Item $polKey -ErrorAction SilentlyContinue).GetValueNames() -contains '1')) 'forced extension policy removed with no owner given'
 
-# Victim report 2026-10-28: a removed service stays listed until restart and kept the scan red.
 & sc.exe create MEPendingTest start= demand DisplayName= "ManageEngine Pending Test" binPath= "$env:SystemRoot\System32\svchost.exe" | Out-Null
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\MEPendingTest' -Name DeleteFlag -Value 1 -Type DWord
 $r = Scan "$env:TEMP\x5p.json" -Owner Personal
@@ -463,7 +437,6 @@ Check (-not ($r.All | Where-Object { $_.Target -eq 'MEPendingTest' })) 'service 
 & sc.exe delete MEPendingTest | Out-Null
 
 Write-Host '=== October 2026 research additions ===' -ForegroundColor Cyan
-# MicroPoint chain (Triage): install folder, Run value and a per-user CLSID admin-prompt bypass.
 $mpDir = 'C:\ProgramData\MicroPoint'
 New-Item -ItemType Directory -Force -Path $mpDir | Out-Null
 Set-Content "$mpDir\WinCombo.exe" 'dummy'
@@ -472,18 +445,16 @@ New-ItemProperty -Path $runKey -Name ServiceController -Value "$mpDir\WinCombo.e
 $clsid = 'HKCU:\Software\Classes\CLSID\{0A7E5D1C-3B2F-4C6D-9E8F-WAZTEST00001}'
 New-Item -Path "$clsid\Shell\Manage\command" -Force | Out-Null
 Set-Item -Path "$clsid\Shell\Manage\command" -Value "$mpDir\WinCombo.exe"
-# Chinese reports: settings key, and Defender told to skip every drive (the runner image already skips C: and D:).
+# The runner image already skips C: and D:.
 New-Item -Path 'HKLM:\SOFTWARE\JDBCC\data' -Force | Out-Null
 $rootOk = $false
 try { Add-MpPreference -ExclusionPath 'C:\', 'E:\', 'F:\' -ErrorAction Stop; $rootOk = $true } catch { Write-Host "Defender not available: $($_.Exception.Message)" }
-# Firewall told to block everything going out. Domain profile only: the runner is not domain-joined.
+# Domain profile only: the runner is not domain-joined.
 $fwOld = (Get-NetFirewallProfile -Profile Domain).DefaultOutboundAction
 Set-NetFirewallProfile -Profile Domain -DefaultOutboundAction Block
-# Double-extension lure and a driver service loaded from Temp (SSM/SOA lures).
 Set-Content "$dl\INVOIS.vhd.zip" 'dummy'
 Set-Content 'C:\Windows\Temp\EmbeddedDriverService.sys' 'dummy'
 & sc.exe create EmbeddedDriverService type= kernel start= demand binPath= 'C:\Windows\Temp\EmbeddedDriverService.sys' | Out-Null
-# Ping32 agent (Netresec): the WhatsApp VBS variant that installs it instead of ManageEngine.
 $p32 = 'C:\ProgramData\Ping32'
 New-Item -ItemType Directory -Force -Path $p32 | Out-Null
 Set-Content "$p32\NSecRTS.exe" 'dummy'
@@ -514,14 +485,12 @@ Check (-not (Test-Path "$dl\INVOIS.vhd.zip")) 'INVOIS.vhd.zip quarantined'
 Check (-not (Test-Path 'C:\Windows\Temp\EmbeddedDriverService.sys')) 'Temp driver file quarantined'
 & sc.exe query WazPing32Test | Out-Null; Check ($LASTEXITCODE -ne 0) 'Ping32 service deleted'
 Check (-not (Test-Path $p32)) 'Ping32 folder quarantined'
-# WAZ-BAQKX (Dec 2026): service gone but the locked NSEC folder stayed; it must still be found on its own.
 $nsec = Join-Path ${env:CommonProgramFiles(x86)} 'NSEC'
 New-Item -ItemType Directory -Force -Path "$nsec\x64" | Out-Null
 Set-Content "$nsec\x64\NSecRTS.exe" 'dummy'
 $r7b = Scan "$env:TEMP\x7b.json" -Fix -Owner Office
 Check (Has $r7b 'File' 'HIGH' 'Common Files\\NSEC$' 'Ping32') 'leftover Ping32 NSEC folder is HIGH even on an office PC'
 Check (-not (Test-Path $nsec)) 'leftover Ping32 NSEC folder quarantined'
-# WAZ-FBXDX (Dec 2026): only the NSecRTX2 service from NSEC\plugins\NSecUI was left behind.
 New-Item -ItemType Directory -Force -Path "$nsec\plugins\NSecUI" | Out-Null
 Set-Content "$nsec\plugins\NSecUI\NSecRTX2.exe" 'dummy'
 & sc.exe create WazNsecRtx2 start= demand binPath= "`"$nsec\plugins\NSecUI\NSecRTX2.exe`"" | Out-Null
@@ -537,7 +506,6 @@ Set-NetFirewallProfile -Profile Domain -DefaultOutboundAction $fwOld
 
 if (InPart 2) {
 Write-Host '=== WhatsApp download tag, Defender history, ran-programs records ===' -ForegroundColor Cyan
-# Files saved from WhatsApp Web carry a Zone.Identifier tag naming web.whatsapp.com.
 $zone = "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://web.whatsapp.com/`r`nHostUrl=blob:https://web.whatsapp.com/1f2e3d4c-aaaa-bbbb-cccc-0123456789ab"
 $waImg = "$dl\Dokumen penting.img"; $waZip = "$dl\Gambar raya.zip"
 Set-Content $waImg 'dummy'; New-TestZip $waZip 'Gambar raya.img'
@@ -581,7 +549,6 @@ Remove-Item Env:\WAZIP_TEST_PCA, Env:\WAZIP_TEST_PREFETCH
 if ($histOk) { Remove-MpPreference -ExclusionPath 'C:\Users\Public\WazHistTest', 'C:\Windows\System32\SECOHook.dll' -ErrorAction SilentlyContinue }
 
 Write-Host '=== Mounted .img lure (opens as a DVD drive) ===' -ForegroundColor Cyan
-# Build a tiny ISO-format image with Windows' own IMAPI2 and give it a lure name ending in .img.
 $isoSrc = "$env:TEMP\wazip-isosrc"; New-Item -ItemType Directory -Force -Path $isoSrc | Out-Null
 Set-Content "$isoSrc\readme.txt" 'dummy'
 $lureImg = "$dl\LHDNCUKAI20261029.img"
@@ -665,7 +632,6 @@ $vlcBad = "$dl\PDF_R6LWXF"; $vlcOk = "$dl\vlc-portable"
 New-Item -ItemType Directory -Force -Path $vlcBad, $vlcOk | Out-Null
 Set-Content "$vlcBad\PDF_R6LWXF_20261009152217.exe" 'dummy'; Set-Content "$vlcBad\libvlc.dll" 'dummy'
 Set-Content "$vlcOk\vlc.exe" 'dummy'; Set-Content "$vlcOk\libvlc.dll" 'dummy'
-# WeChat's video player plugin ships libvlc.dll on its own (WAZ-4DX9C report, Nov 2026).
 $vlcWc = "$env:APPDATA\Tencent\xwechat\XPlugin\Plugins\WeChatPlayer\5067\extracted"
 New-Item -ItemType Directory -Force -Path $vlcWc | Out-Null; Set-Content "$vlcWc\libvlc.dll" 'dummy'
 $vlcLone = "$dl\libvlc-alone"; New-Item -ItemType Directory -Force -Path $vlcLone | Out-Null; Set-Content "$vlcLone\libvlc.dll" 'dummy'
@@ -707,18 +673,16 @@ Write-Host '=== Random hex folder in AppData\Local (CrashHunter_PC3.dll report) 
 $hexDir = Join-Path $env:LOCALAPPDATA '0115DF0258E52000'
 New-Item -ItemType Directory -Force -Path $hexDir | Out-Null
 Set-Content "$hexDir\CrashHunter_PC3.dll" 'dummy'; Set-Content "$hexDir\Launcher.exe" 'dummy'
-$runH = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runH)) { New-Item -Path $runH -Force | Out-Null }
-Set-ItemProperty -Path $runH -Name WazHexTest -Value "`"$hexDir\Launcher.exe`""
+Set-RunValue 'WazHexTest' "`"$hexDir\Launcher.exe`""
 $r21 = Scan "$env:TEMP\x21.json"
 Check (Has $r21 'File' 'HIGH' '0115DF0258E52000\\CrashHunter_PC3\.dll$') 'DLL in random hex AppData\Local folder is HIGH'
 Check (Has $r21 'File' 'HIGH' '0115DF0258E52000\\Launcher\.exe$') 'program in random hex AppData\Local folder is HIGH'
 Check (Has $r21 'RegValue' 'HIGH' '\|WazHexTest$') 'Run value pointing at the hex folder is HIGH'
 $r22 = Scan "$env:TEMP\x22.json" -Fix
 Check (-not (Test-Path "$hexDir\CrashHunter_PC3.dll") -and -not (Test-Path "$hexDir\Launcher.exe")) 'hex folder files quarantined'
-Check (-not (Get-ItemProperty -Path $runH -Name WazHexTest -ErrorAction SilentlyContinue)) 'hex folder Run value removed'
+Check (-not (Get-ItemProperty -Path $runU -Name WazHexTest -ErrorAction SilentlyContinue)) 'hex folder Run value removed'
 Remove-Item -LiteralPath $hexDir -Recurse -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path $runH -Name WazHexTest -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name WazHexTest -ErrorAction SilentlyContinue
 
 Write-Host '=== Program in C:\Windows\Resources (WAZ-UU3YY -> NTANF) ===' -ForegroundColor Cyan
 $resDir = Join-Path $env:SystemRoot 'Resources\Themes\WazResTest'
@@ -763,7 +727,6 @@ Check (-not (Test-Path $meDir2)) 'office PC with other malware: ManageEngine fol
 & sc.exe query MEOfficeTest | Out-Null; Check ($LASTEXITCODE -ne 0) 'office PC with other malware: ManageEngine service deleted'
 Check (-not (Test-Path -LiteralPath $libExe)) 'office PC with other malware: Public\Libraries program quarantined'
 Remove-Item -LiteralPath $libDir -Recurse -Force -ErrorAction SilentlyContinue
-# Only a WhatsApp zip: not proof of infection, so an office ManageEngine stays a warning.
 New-Item -ItemType Directory -Force -Path "$meDir2\bin" | Out-Null
 Set-Content "$meDir2\bin\dcagentservice.exe" 'dummy'
 & sc.exe create MEOfficeTest start= demand DisplayName= "ManageEngine UEMS - Agent Office Test" binPath= "`"$meDir2\bin\dcagentservice.exe`"" | Out-Null
@@ -788,11 +751,11 @@ New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=B6297C1B' -Encoding ASCII
 $r25 = Scan "$env:TEMP\x25.json" -Owner Office
 Check (Has $r25 'Info' 'HIGH' '^IP-guard' '27\.124\.41\.182') 'IP-guard pointing at an attacker server is HIGH even on an office PC'
-# WAZ-KS9AM (Dec 2026): 53097C1B = 27.124.9.83, its own /24, so only the C2 list can match it.
+# 53097C1B = 27.124.9.83, its own /24, so only the C2 list can match it.
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=53097C1B' -Encoding ASCII
 $r25k = Scan "$env:TEMP\x25k.json" -Owner Office
 Check (Has $r25k 'Info' 'HIGH' '^IP-guard' '27\.124\.9\.83') 'IP-guard server 27.124.9.83 (WAZ-KS9AM) is HIGH even on an office PC'
-# WAZ-BAQKX (Dec 2026): 51617067 = 103.112.97.81.
+# 51617067 = 103.112.97.81.
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=51617067' -Encoding ASCII
 $r25q = Scan "$env:TEMP\x25q.json" -Owner Office
 Check (Has $r25q 'Info' 'HIGH' '^IP-guard' '103\.112\.97\.81') 'IP-guard server 103.112.97.81 (WAZ-BAQKX) is HIGH even on an office PC'
@@ -805,13 +768,11 @@ Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=0A0000
 $qIpg = Join-Path $env:TEMP 'qIpgOffice'
 $r26 = Scan "$env:TEMP\x26.json" -Owner Office -Root $qIpg
 Check (Has $r26 'Info' 'WARN' '^IP-guard' 'IT team') 'IP-guard with a company server is WARN on an office PC'
-# WAZ-FHYGQ: the attacker's ManageEngine kit on the same office PC makes IP-guard the attacker's, whatever its server.
 New-Item -ItemType Directory -Force -Path "$env:SystemDrive\kouren" | Out-Null
 Set-Content -LiteralPath "$env:SystemDrive\kouren\UEMSAgent.mst" 'dummy'
 $r26m = Scan "$env:TEMP\x26m.json" -Owner Office -Root $qIpg
 Remove-Item -LiteralPath "$env:SystemDrive\kouren" -Recurse -Force -ErrorAction SilentlyContinue
 Check (Has $r26m 'Info' 'HIGH' '^IP-guard' "attacker's ManageEngine") 'office IP-guard next to the attacker''s ManageEngine kit is HIGH (WAZ-FHYGQ)'
-# WAZ-ASQSJ/E9UHN: after an earlier clean-up removed ManageEngine here, IP-guard still counts as the attacker's.
 New-Item -ItemType Directory -Force -Path "$qIpg\old" | Out-Null
 Set-Content -LiteralPath "$qIpg\old\manifest.json" '[{"Kind":"Service","Target":"ManageEngine UEMS - Agent"}]'
 $r26r = Scan "$env:TEMP\x26r.json" -Owner Office -Root $qIpg
@@ -823,7 +784,6 @@ Check (Test-Path -LiteralPath "$ocDir\OAgent.ini") 'online -Fix leaves IP-guard 
 Remove-Item -LiteralPath $ocDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== IP-guard removal: server blocked and Safe Mode entry removed online, files and drivers in Safe Mode ===' -ForegroundColor Cyan
-# Harmless stand-ins with IP-guard names: text files and a demand-start driver service that is never started.
 $w64 = Join-Path $env:SystemRoot 'SysWOW64'; $drvDirI = Join-Path $env:SystemRoot 'System32\drivers'
 New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=B6297C1B' -Encoding ASCII
@@ -837,7 +797,6 @@ Check (Has $rI1 'Info' 'HIGH' '^IP-guard' 'Safe Mode') 'IP-guard finding says it
 Check ([bool](Get-NetFirewallRule -DisplayName 'WAZip block IP-guard server (Outbound)' -ErrorAction SilentlyContinue)) 'online -Fix blocks the IP-guard server range'
 Check (-not (Test-Path -LiteralPath $sbk)) 'online -Fix removes IP-guard from the Safe Mode start list'
 Check ((Test-Path -LiteralPath "$w64\winoav3.dll") -and (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\TNullFilter')) 'online -Fix leaves IP-guard files and services for Safe Mode'
-# A running IP-guard program (unsigned stand-in that only sleeps) keeps its file locked, as on User D's PC.
 Add-Type -TypeDefinition 'public static class WazIpgStub { public static void Main() { System.Threading.Thread.Sleep(600000); } }' -OutputType ConsoleApplication -OutputAssembly "$w64\wrdlv4.exe"
 $stub = Start-Process -FilePath "$w64\wrdlv4.exe" -WindowStyle Hidden -PassThru
 Get-NetFirewallRule -DisplayName 'WAZip block IP-guard server*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
@@ -864,7 +823,6 @@ Remove-Item Env:\WAZIP_TEST_IPG_SAFE
 Remove-Item -LiteralPath $roundFile -ErrorAction SilentlyContinue
 $rI3 = Scan "$env:TEMP\xi3.json" -Owner Personal
 Check (-not ($rI3.All | Where-Object { $_.Target -match '^IP-guard' })) 'no IP-guard left after the Safe Mode pass'
-# IP-guard keeps a file locked in Safe Mode: round 2, then the recovery screen (BUANG.bat) - never a third loop.
 New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=B6297C1B' -Encoding ASCII
 Set-Content -LiteralPath "$w64\winoav3.dll" 'dummy'
@@ -881,7 +839,6 @@ Check ((Test-Path -LiteralPath $bat) -and (Select-String -LiteralPath $bat -Patt
 $lk1.Close(); $lk2.Close()
 Remove-Item -LiteralPath $ocDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath "$w64\winoav3.dll", $bat, $roundFile -Force -ErrorAction SilentlyContinue
-# Windows build without netcfg.exe: the network filter is switched off cleanly, no script error (WAZ-K6RTR, Nov 2026).
 Get-NetFirewallRule -DisplayName 'WAZip block IP-guard server*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=B6297C1B' -Encoding ASCII
@@ -896,7 +853,6 @@ Check ((Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\tnfcap')
 & sc.exe delete tnfcap | Out-Null
 Remove-Item -LiteralPath "$drvDirI\tnfcap.sys", $ocDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath (Join-Path $env:TEMP 'qIpgNoNetcfg') -Recurse -Force -ErrorAction SilentlyContinue
-# Office PC with a company server: a warning only, nothing removed even in Safe Mode.
 Get-NetFirewallRule -DisplayName 'WAZip block IP-guard server*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-Item -ItemType Directory -Force -Path $ocDir | Out-Null
 Set-Content -LiteralPath "$ocDir\OAgent.ini" -Value '[AgentConfig]', 'SIP=0A00000A' -Encoding ASCII
@@ -910,7 +866,6 @@ Get-NetFirewallRule -DisplayName 'WAZip block IP-guard server*' -ErrorAction Sil
 & sc.exe delete TNullFilter | Out-Null
 Remove-Item -LiteralPath $ocDir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath "$w64\winoav3.dll", "$drvDirI\TNullFilter.sys", $sbk -Force -ErrorAction SilentlyContinue
-# Leftover after the agent is gone (WAZ-3NR7T): winrdgv3.exe with no IP-guard service is removed in normal Windows.
 $cfsT = if (${env:CommonProgramFiles(x86)}) { "${env:CommonProgramFiles(x86)}\System" } else { "$env:CommonProgramFiles\System" }
 Set-Content -LiteralPath "$cfsT\winrdgv3.exe" 'dummy'
 $rI7 = Scan "$env:TEMP\xi7.json" -Owner Personal -Fix
@@ -927,7 +882,7 @@ Register-ScheduledTask -TaskName 'WindowsUpdateSync' -Action (New-ScheduledTaskA
 $kitDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Caches\wazkit'
 New-Item -ItemType Directory -Force -Path $kitDir | Out-Null
 Set-Content "$kitDir\DCAgentServerInfo.json" '{"ServerInfoProps":{"SERVERIPADDRESS":"156.234.7.51","SERVERPORT":"8383"}}' -Encoding ASCII
-# Hash known, size not: matched by file name (UX64 outside the Toolkit folder, so only the hash can flag it).
+# UX64 outside the Toolkit folder, so only the hash can flag it.
 $ux = Join-Path $dl 'UX64'
 $uxb = New-Object byte[] 4099; (New-Object Random 7).NextBytes($uxb); [IO.File]::WriteAllBytes($ux, $uxb)
 $iocOld = $env:WAZIP_TEST_IOCS
@@ -959,25 +914,23 @@ $krDir = Join-Path $env:APPDATA 'Microsoft\Krita'
 New-Item -ItemType Directory -Force -Path $krDir | Out-Null
 # notepad.exe exits at once on Windows 11 (it hands off to the Store app); ping stays running.
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$krDir\krita.exe"
-Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -Value "`"$krDir\krita.exe`""
+Set-RunValue 'WazKritaTest' "`"$krDir\krita.exe`""
 $krP = Start-Process "$krDir\krita.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rK3 = Scan "$env:TEMP\xk3.json"
-# The general UAC-loop rule (v141) may flag the folder first, through its Run value: either reason is right.
+# The general UAC-loop rule may flag the folder first, through its Run value: either reason is right.
 Check (Has $rK3 'File' 'HIGH' 'Microsoft\\Krita$' 'Fake Krita|asks for admin') 'fake Krita folder in Roaming\Microsoft is HIGH'
 Check (Has $rK3 'RegValue' 'HIGH' 'WazKritaTest$') 'auto-start pointing at the fake Krita is HIGH'
 Check (Has $rK3 'Process' 'HIGH' 'krita\.exe') 'running fake krita.exe is HIGH'
 $rK4 = Scan "$env:TEMP\xk4.json" -Fix
-Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue)) 'fake Krita folder and its auto-start removed by -Fix'
+Check (-not (Test-Path -LiteralPath $krDir) -and -not (Get-ItemProperty -Path $runU -Name 'WazKritaTest' -ErrorAction SilentlyContinue)) 'fake Krita folder and its auto-start removed by -Fix'
 Stop-Process -Id $krP.Id -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'WazKritaTest' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WazKritaTest' -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $krDir -Recurse -Force -ErrorAction SilentlyContinue
-# Any program folder in Roaming\Microsoft started at logon (UAC loop, general rule from WAZ-7F4EV).
 $upDir = Join-Path $env:APPDATA 'Microsoft\WazPainter'
 New-Item -ItemType Directory -Force -Path $upDir | Out-Null
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$upDir\painter.exe"
-$runU = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-Set-ItemProperty -Path $runU -Name 'WazPainterUpdater' -Value "`"$upDir\painter.exe`" --update"
-Set-ItemProperty -Path $runU -Name 'WazTeamsTest' -Value "`"$env:APPDATA\Microsoft\Teams\wazfake.exe`""
+Set-RunValue 'WazPainterUpdater' "`"$upDir\painter.exe`" --update"
+Set-RunValue 'WazTeamsTest' "`"$env:APPDATA\Microsoft\Teams\wazfake.exe`""
 Register-ScheduledTask -TaskName 'WazPainterTask' -Action (New-ScheduledTaskAction -Execute "$upDir\painter.exe") -Force | Out-Null
 $upP = Start-Process "$upDir\painter.exe" -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
 $rU1 = Scan "$env:TEMP\xu1.json"
@@ -992,19 +945,16 @@ Stop-Process -Id $upP.Id -Force -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'WazPainterTask' -Confirm:$false -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path $runU -Name 'WazPainterUpdater', 'WazTeamsTest' -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $upDir -Recurse -Force -ErrorAction SilentlyContinue
-# Loader left in C:\Users\Public after Defender took its DLL (WAZ-HC5MR, Dec 2026: svchostsr.exe + Run value RunApp,
-# "Qt5Core.dll was not found" after every restart). 69ZDX wrote the value with a double backslash.
 $pubExe = 'C:\Users\Public\wazsvchostsr.exe'
 Copy-Item "$env:SystemRoot\System32\PING.EXE" $pubExe
-Set-ItemProperty -Path $runU -Name 'WazRunApp' -Value 'C:\\Users\Public\wazsvchostsr.exe'
+Set-RunValue 'WazRunApp' 'C:\\Users\Public\wazsvchostsr.exe'
 Register-ScheduledTask -TaskName 'WazPubGuard' -Action (New-ScheduledTaskAction -Execute $pubExe) -Force | Out-Null
 $pubP = Start-Process $pubExe -ArgumentList '-n 300 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
-# A program next to a file Defender caught (Qt5Core.dll), and one in another folder Defender never touched.
 $qtDir = Join-Path $env:ProgramData 'WazQtHost'; $okDir = Join-Path $env:ProgramData 'WazQtClean'
 New-Item -ItemType Directory -Force -Path $qtDir, $okDir | Out-Null
 Set-Content "$qtDir\start.bat" '@echo off'; Set-Content "$okDir\start.bat" '@echo off'
-Set-ItemProperty -Path $runU -Name 'WazQtHost' -Value "`"$qtDir\start.bat`""
-Set-ItemProperty -Path $runU -Name 'WazQtClean' -Value "`"$okDir\start.bat`""
+Set-RunValue 'WazQtHost' "`"$qtDir\start.bat`""
+Set-RunValue 'WazQtClean' "`"$okDir\start.bat`""
 $oldDefDet2 = $env:WAZIP_TEST_DEFDET
 $env:WAZIP_TEST_DEFDET = "Trojan:Win32/Wacatac.B!ml|file:_$qtDir\Qt5Core.dll"
 $rL1 = Scan "$env:TEMP\xl1.json"
@@ -1037,7 +987,6 @@ Check ((Get-ItemProperty -LiteralPath $uacKey).ConsentPromptBehaviorAdmin -eq 5)
 if ($null -ne $uacOld) { Set-ItemProperty -LiteralPath $uacKey -Name ConsentPromptBehaviorAdmin -Value $uacOld -Type DWord }
 else { Remove-ItemProperty -LiteralPath $uacKey -Name ConsentPromptBehaviorAdmin -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath $uacDir -Recurse -Force -ErrorAction SilentlyContinue
-# UAC off with nothing else: still HIGH so Y turns it back on (AFU, Nov 2026), but not called an infection.
 Set-ItemProperty -LiteralPath $uacKey -Name ConsentPromptBehaviorAdmin -Value 0 -Type DWord
 $r29b = Scan "$env:TEMP\x29b.json"
 $uacF = @($r29b.All | Where-Object { $_.Target -match '^Admin permission prompt' })
@@ -1051,7 +1000,7 @@ $exDir = 'C:\Users\Public\WazExclScan'
 New-Item -ItemType Directory -Force -Path "$exDir\sub" | Out-Null
 Set-Content "$exDir\helper.bat" '@echo hi'
 Set-Content "$exDir\sub\note.vbs" 'WScript.Echo 1'
-# The tool's own copy as run.ps1 leaves it in Temp (WAZ-D25G9) vs a look-alike name without the tool's header.
+# The tool's own copy as run.ps1 leaves it in Temp vs a look-alike name without the tool's header.
 Copy-Item -LiteralPath $tool -Destination "$exDir\waz-1a2b3c4d.ps1"
 Set-Content "$exDir\waz-5e6f7a8b.ps1" 'Start-Process calc'
 $exOk = $false
@@ -1097,10 +1046,8 @@ foreach ($n in 'ExplorerBroker.exe', 'tedutil.dll', 'settings.dat') { [IO.File]:
 $ds = Join-Path $env:APPDATA 'Microsoft\DeviceSync'
 New-Item -ItemType Directory -Force -Path $ds | Out-Null
 $ovd = Join-Path $ds 'ovd_0123456789ab.exe'; [IO.File]::WriteAllText($ovd, 'dummy')
-$runH = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runH)) { New-Item -Path $runH -Force | Out-Null }
-Set-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12' -Value "`"$tc\ExplorerBroker.exe`""
-Set-ItemProperty -Path $runH -Name 'OverlordAgent-1a2b3c4d' -Value "`"$ovd`""
+Set-RunValue 'WindowsUpdate_Ab12' "`"$tc\ExplorerBroker.exe`""
+Set-RunValue 'OverlordAgent-1a2b3c4d' "`"$ovd`""
 Register-ScheduledTask -TaskName 'ovd_1a2b3c4d' -Action (New-ScheduledTaskAction -Execute 'C:\Windows\System32\notepad.exe') -Force | Out-Null
 $wmiOk = $false
 try {
@@ -1148,7 +1095,7 @@ Check (-not ($r25.All | Where-Object { $_.Kind -eq 'Process' -and $_.Target -mat
 $r26 = Scan "$env:TEMP\x26.json" -Fix
 Check (-not (Test-Path -LiteralPath "$tc\ExplorerBroker.exe") -and -not (Test-Path -LiteralPath "$tc\settings.dat")) 'TankRAT thumbcache_ files quarantined'
 Check (-not (Test-Path -LiteralPath $ovd)) 'Overlord agent quarantined'
-Check (-not (Get-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12' -ErrorAction SilentlyContinue) -and -not (Get-ItemProperty -Path $runH -Name 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue)) 'TankRAT and Overlord Run values removed'
+Check (-not (Get-ItemProperty -Path $runU -Name 'WindowsUpdate_Ab12' -ErrorAction SilentlyContinue) -and -not (Get-ItemProperty -Path $runU -Name 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue)) 'TankRAT and Overlord Run values removed'
 Check (-not (Get-ScheduledTask -TaskName 'ovd_1a2b3c4d' -ErrorAction SilentlyContinue)) 'Overlord task removed'
 if ($wmiOk) {
   Check (-not (Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer -Filter "Name='ovd_c1a2b3c4d'" -ErrorAction SilentlyContinue)) 'Overlord WMI consumer removed'
@@ -1157,10 +1104,9 @@ if ($wmiOk) {
 Check (-not (Test-Path -LiteralPath "$oem\$bat") -and -not (Test-Path -LiteralPath "$oem\$stub") -and -not (Test-Path -LiteralPath "$oem\XRSBackupData")) 'WinRE hook files quarantined'
 Check ((Get-Content -Raw -LiteralPath "$oem\ResetConfig.xml" -ErrorAction SilentlyContinue) -eq $rcOrig) 'original ResetConfig.xml put back'
 Check (-not (Test-Path -LiteralPath (Join-Path $dl 'SENARAI DOKUMEN5.zip'))) 'TankRAT lure zip quarantined'
-# Clean up
 Remove-Item -LiteralPath $tc, $ds, $cpDir -Recurse -Force -ErrorAction SilentlyContinue
 foreach ($n in $tkNames) { Remove-Item -LiteralPath (Join-Path $dl $n) -Force -ErrorAction SilentlyContinue }
-Remove-ItemProperty -Path $runH -Name 'WindowsUpdate_Ab12', 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name 'WindowsUpdate_Ab12', 'OverlordAgent-1a2b3c4d' -ErrorAction SilentlyContinue
 Unregister-ScheduledTask -TaskName 'ovd_1a2b3c4d' -Confirm:$false -ErrorAction SilentlyContinue
 Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue | Where-Object { $_.Consumer.Name -eq 'ovd_c1a2b3c4d' } | Remove-CimInstance -ErrorAction SilentlyContinue
 Get-CimInstance -Namespace root\subscription -ClassName CommandLineEventConsumer -Filter "Name='ovd_c1a2b3c4d'" -ErrorAction SilentlyContinue | Remove-CimInstance -ErrorAction SilentlyContinue
@@ -1199,34 +1145,29 @@ Write-Host '=== Fake Windows\System folder (keylogger report) ===' -ForegroundCo
 $ksDir = Join-Path $env:APPDATA 'Microsoft\Windows\System'
 New-Item -ItemType Directory -Force -Path $ksDir | Out-Null
 Set-Content "$ksDir\client.exe" 'dummy'; Set-Content "$ksDir\keylogger.exe" 'dummy'
-$runK = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runK)) { New-Item -Path $runK -Force | Out-Null }
-Set-ItemProperty -Path $runK -Name WindowsUpdate -Value "`"$ksDir\client.exe`""
+Set-RunValue 'WindowsUpdate' "`"$ksDir\client.exe`""
 $r13 = Scan "$env:TEMP\x13.json"
 Check (Has $r13 'File' 'HIGH' 'Microsoft\\Windows\\System\\client\.exe$') 'client.exe in fake Windows\System folder is HIGH'
 Check (Has $r13 'File' 'HIGH' 'Microsoft\\Windows\\System\\keylogger\.exe$') 'keylogger.exe in fake Windows\System folder is HIGH'
 Check (Has $r13 'RegValue' 'HIGH' '\|WindowsUpdate$') 'Run value WindowsUpdate pointing there is HIGH'
 $r14 = Scan "$env:TEMP\x14.json" -Fix
 Check (-not (Test-Path "$ksDir\client.exe") -and -not (Test-Path "$ksDir\keylogger.exe")) 'fake Windows\System files quarantined'
-Check ($null -eq (Get-ItemProperty -Path $runK -Name WindowsUpdate -ErrorAction SilentlyContinue)) 'Run value WindowsUpdate removed'
-Remove-ItemProperty -Path $runK -Name WindowsUpdate -ErrorAction SilentlyContinue
+Check ($null -eq (Get-ItemProperty -Path $runU -Name WindowsUpdate -ErrorAction SilentlyContinue)) 'Run value WindowsUpdate removed'
+Remove-ItemProperty -Path $runU -Name WindowsUpdate -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $ksDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if (InPart 3) {
 Write-Host '=== Chinese remote-control vendor found by code-signing company (watchlist) ===' -ForegroundColor Cyan
-# Two harmless programs that only sleep, signed with throwaway test certificates; one keeps a connection
-# to a test "attacker server" on an odd loopback address.
+# Harmless programs that only sleep, signed with throwaway test certificates.
 $cnDir = 'C:\Program Files\WazCnTest'
 New-Item -ItemType Directory -Force -Path $cnDir | Out-Null
 $cnSrc = 'using System; using System.Net.Sockets; using System.Threading; public static class P { public static void Main(string[] a) { TcpClient t = null; if (a.Length > 0) { t = new TcpClient(); t.Connect("127.77.0.2", int.Parse(a[0])); } Thread.Sleep(3600000); GC.KeepAlive(t); } }'
 Add-Type -TypeDefinition $cnSrc -OutputAssembly "$cnDir\wazremote.exe" -OutputType ConsoleApplication
 Copy-Item "$cnDir\wazremote.exe" "$cnDir\wazspy.exe"
-# Ping32 under a name no name check knows (WAZ-FBXDX: NSecRTX2.exe), found only by its signer.
 $p32sDir = 'C:\ProgramData\WazPingSigned'
 New-Item -ItemType Directory -Force -Path "$p32sDir\plugins" | Out-Null
 Copy-Item "$cnDir\wazremote.exe" "$p32sDir\plugins\wazagent.exe"
-# Renamed UltraViewer (whole folder goes) and IP-guard (only its file goes, never a folder), found by signer.
 $uvsDir = 'C:\ProgramData\WazUvSigned'; $ipgsDir = 'C:\Program Files\WazIpgSigned'
 New-Item -ItemType Directory -Force -Path $uvsDir, $ipgsDir | Out-Null
 Copy-Item "$cnDir\wazremote.exe" "$uvsDir\uvhelper.exe"; Copy-Item "$cnDir\wazremote.exe" "$ipgsDir\ipgagent.exe"
@@ -1238,7 +1179,7 @@ foreach ($x in @(@("$cnDir\wazremote.exe", 'CN=WAZ Test Remote Co'), @("$cnDir\w
 }
 & sc.exe create WazPingSigned start= demand binPath= "`"$p32sDir\plugins\wazagent.exe`"" | Out-Null
 & sc.exe create WazUvSigned start= demand binPath= "`"$uvsDir\uvhelper.exe`"" | Out-Null
-# Left unquoted on purpose: a service path with spaces and no quotes must still be read (it was missed before v144).
+# Left unquoted on purpose: a service path with spaces and no quotes must still be read.
 & sc.exe create WazIpgSigned start= demand binPath= "$ipgsDir\ipgagent.exe" | Out-Null
 $env:WAZIP_TEST_C2 = '127.77.0.2'
 $env:WAZIP_TEST_CNSIGNER = 'WAZ Test Remote=WAZ Test Remote Co;WAZ Test Spy=WAZ Test Spy Co;Ping32=WAZ Test Ping Co;UltraViewer=WAZ Test UV Co;IP-guard=WAZ Test Ipg Co'
@@ -1279,7 +1220,6 @@ if (InPart 2) {
 Write-Host '=== Exclusion kit: Windows\Temp, SYSTEM profile, root wildcards, fake programs (WAZ-BCMF9, Nov 2026) ===' -ForegroundColor Cyan
 $kitP = @('C:\Windows\TEMP', 'C:\Windows\system32\config\systemprofile\AppData\Local\DeviceHub_*', 'C:\WazHub_*')
 $kitX = @('svchost_update.exe', 'wazcfg*.exe', 'WazSync.dll')
-# Files hidden behind the wildcard exclusion, and an unsigned program running under an excluded name.
 $kitDir = 'C:\WazHub_01'
 New-Item -ItemType Directory -Force -Path $kitDir | Out-Null
 Set-Content -LiteralPath "$kitDir\update.exe" 'unsigned stand-in'
@@ -1302,7 +1242,6 @@ if ($kitOk) {
   Remove-MpPreference -ExclusionPath $kitP -ExclusionProcess $kitX -ErrorAction SilentlyContinue
 }
 Stop-Process -Id $kitP2.Id -Force -ErrorAction SilentlyContinue
-# "<folder>\*" process exclusion is a folder, not every program (WAZ-WTM7R: V-Ray, IDM and Store apps were quarantined).
 $ffsX = "$env:ProgramFiles\WazFfsTest\Bin\*"
 $ffsRun = "$env:ProgramFiles\WazOtherApp"
 New-Item -ItemType Directory -Force -Path $ffsRun | Out-Null
@@ -1319,7 +1258,6 @@ if ($ffsOk) {
 Stop-Process -Id $ffsP.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep 1
 Remove-Item -LiteralPath $ffsRun -Recurse -Force -ErrorAction SilentlyContinue
-# Start Menu shortcut that opens a local web page (V-Ray Swarm UI) is not the SORVEPOTEL shortcut (WAZ-WTM7R).
 $lnkD = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\WazLocalUi"
 New-Item -ItemType Directory -Force -Path $lnkD | Out-Null
 $wshT = New-Object -ComObject WScript.Shell
@@ -1421,7 +1359,6 @@ Write-Host '=== .bat launchers ===' -ForegroundColor Cyan
 & sc.exe delete WazCrdTest | Out-Null; & sc.exe delete WazMsp360Test | Out-Null; & sc.exe delete WazFaronicsTest | Out-Null
 Remove-Item "$drvDir\wazlolv.sys" -Force -ErrorAction SilentlyContinue
 Remove-Item Env:\WAZIP_TEST_LOLDRIVERS
-# Windows Update back on with Y (WAZ-EM38E): service to Manual, the block policy removed, a company WSUS left alone.
 $wuPol = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $wuPolHad = Test-Path -LiteralPath $wuPol
 New-Item -Path "$wuPol\AU" -Force | Out-Null
@@ -1494,7 +1431,6 @@ Check (-not (Test-Path $meDir4)) 'ManageEngine removed with no owner given'
 Remove-MePlant 'MEAskTest'
 
 # Runs before any antivirus-killer service is planted in this part, so only the earlier removal can explain HIGH.
-# Leftover MEARW parts after an earlier clean-up removed the attacker's agent (R5T2B / 7F9EF, Nov 2026).
 New-Item -ItemType Directory -Force -Path "$meDir4\EDR\bin" | Out-Null; Set-Content "$meDir4\EDR\bin\MEARWService.exe" 'dummy'
 & sc.exe create MEARWLeftTest start= demand DisplayName= 'ManageEngine - EDR Service' binPath= "`"$meDir4\EDR\bin\MEARWService.exe`"" | Out-Null
 $leftQ = "$env:TEMP\wazq-left"; New-Item -ItemType Directory -Force -Path "$leftQ\20261111-000000" | Out-Null
@@ -1505,7 +1441,6 @@ Check (Has $rL 'Info' 'HIGH' 'ManageEngine' 'already removed') 'office ManageEng
 
 Write-Host '=== ManageEngine installed within an hour of an antivirus killer (94V6P/UYRPQ reports, Nov 2026) ===' -ForegroundColor Cyan
 New-MePlant 'MEOfficeTest4'
-# A program installed as a service right after the attacker's ManageEngine (WAZ-4X583, C:\dcy\Client\safety.exe).
 New-Item -ItemType Directory -Force -Path 'C:\wazdcy\Client' | Out-Null; Set-Content 'C:\wazdcy\Client\safety.exe' 'unknown program stand-in'
 & sc.exe create WazNearMe start= demand binPath= 'C:\wazdcy\Client\safety.exe' | Out-Null
 $goneLib = 'C:\Users\Public\Libraries\9&]!])^}[!!]%[#~##Gone'
@@ -1563,14 +1498,13 @@ $drv1 = "$env:SystemRoot\System32\drivers\wazq1jlk5t"; Set-Content $drv1 'dummy'
 $drv2 = "$env:SystemRoot\System32\drivers\wazq2hist"; Set-Content $drv2 'dummy'
 & sc.exe create Wazq2hist type= kernel start= demand binPath= 'System32\drivers\wazq2hist' | Out-Null
 & sc.exe delete Wazq2hist | Out-Null
-$zDoc = "$dl\SPK SOLEH 2024.zip"; New-TestZip $zDoc 'SPK.pdf', 'foto/ktp.jpg'
+$zDoc = "$dl\SURAT CONTOH 2024.zip"; New-TestZip $zDoc 'surat.pdf', 'foto/ktp.jpg'
 $zVhd = "$dl\Gambar majlis.zip"; New-TestZip $zVhd 'Gambar majlis.vhd'
 $zRar = "$dl\Arsip kerja.rar"; Set-Content $zRar 'dummy'
 $zEmpty = "$dl\Kosong.zip"; New-TestZip $zEmpty @()
 foreach ($z in $zDoc, $zVhd, $zRar, $zEmpty) { Set-Content -LiteralPath $z -Stream Zone.Identifier -Value $zoneW }
 $locked9 = "$dl\Click here to view9.zip"; Set-Content $locked9 'dummy'
 $locker9 = Start-Encoded "`$f=[IO.File]::Open('$locked9','Open','Read','None'); Start-Sleep 3600"
-# WAZ-DYTEK (Nov 2026): logon script in Public\Documents
 $logonBat = 'C:\Users\Public\Documents\wazlogon1.bat'
 Set-Content -LiteralPath $logonBat -Value '@echo wazlogontest'
 New-ItemProperty -Path 'HKCU:\Environment' -Name 'UserInitMprLogonScript' -Value $logonBat -Force | Out-Null
@@ -1585,7 +1519,7 @@ Check (Has $r41 'Task' 'HIGH' '\\WazPrivacyPolicyTest$' 'being removed') 'task t
 Check (Has $r41 'Service' 'HIGH' '^Wazq1jlk5t$' 'hiding place') 'live driver with no file extension is HIGH'
 Check (Has $r41 'File' 'HIGH' 'wazq2hist$' 'installed as a service') 'driver file of a deleted no-extension service (service-install history) is HIGH'
 Check (Has $r41 'File' 'HIGH' 'Gambar majlis\.zip$' 'inside') 'WhatsApp zip with a disk image inside is HIGH'
-Check (Has $r41 'File' 'OLD' 'SPK SOLEH 2024\.zip$' 'Only documents') 'WhatsApp zip with only documents is a note, not a warning (WAZ-8DEY6)'
+Check (Has $r41 'File' 'OLD' 'SURAT CONTOH 2024\.zip$' 'Only documents') 'WhatsApp zip with only documents is a note, not a warning (WAZ-8DEY6)'
 Check (Has $r41 'File' 'WARN' 'Kosong\.zip$' 'no files inside') 'empty WhatsApp zip is called empty, not documents-only'
 Check (Has $r41 'File' 'WARN' 'Arsip kerja\.rar$' 'cannot look inside') 'WhatsApp .rar the tool cannot open is a warning'
 $tl = if (Test-Path "$env:TEMP\waz-timeline.txt") { Get-Content -Raw "$env:TEMP\waz-timeline.txt" } else { '' }
@@ -1611,7 +1545,6 @@ Check ((Test-Path -LiteralPath $zDoc) -and (Test-Path -LiteralPath $zRar)) 'What
 $mf4 = Get-ChildItem $q -Recurse -Filter manifest.json -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
 $mfItems = @(); if ($mf4) { $mfItems = @(Get-Content -Raw $mf4.FullName | ConvertFrom-Json | ForEach-Object { $_ }) }
 Check ([bool]($mfItems | Where-Object { $_.Kind -eq 'Failed' -and $_.Target -match 'Click here to view9\.zip$' })) 'item that could not be removed is listed in the manifest'
-# A locked item is left for Windows to delete at the next restart (WAZ-4b940f, Dec 2026: Ping32 NSEC folder).
 Check ([bool]($mfItems | Where-Object { $_.Kind -eq 'Failed' -and $_.Target -match 'Click here to view9\.zip$' -and $_.Error -match 'next restart' })) 'locked item is set to be deleted at the next restart'
 $pfro = @((Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations)
 Check ([bool]($pfro | Where-Object { $_ -match 'Click here to view9\.zip$' })) 'Windows has the locked item on its delete-at-restart list'
@@ -1628,9 +1561,7 @@ Unregister-ScheduledTask -TaskName 'WazPrivacyPolicyTest' -Confirm:$false -Error
 & sc.exe delete Wazq1jlk5t | Out-Null
 Remove-Item -LiteralPath $libU, $pdU -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $drv1, $drv2, $zDoc, $zVhd, $zRar, $zEmpty, $locked9 -Force -ErrorAction SilentlyContinue
-# After a clean-up the killer that stopped coming back is history, not active (WAZ-625V3); KV<hex>.sys in Temp (WAZ-AZVRM).
 $kvDrv = "$env:TEMP\KV1A2B3C4D.sys"; Set-Content -LiteralPath $kvDrv 'killer driver stand-in'
-# Logon script wrapped in cmd.exe /c start (WAZ-V8NC2): the started program is the target, cmd.exe is never touched.
 $lgDir = "$env:APPDATA\e30f73f9-wazlogon"; New-Item -ItemType Directory -Force -Path $lgDir | Out-Null; Set-Content "$lgDir\kquhowaz.exe" 'dummy'
 Set-ItemProperty -Path 'HKCU:\Environment' -Name 'UserInitMprLogonScript' -Value "`"$env:SystemRoot\system32\cmd.exe`" /c start /b `"`" `"$lgDir\kquhowaz.exe`""
 $r43 = Scan "$env:TEMP\x43.json"
@@ -1652,10 +1583,7 @@ Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination $gExe
 Set-Content $gDll 'dummy'
 foreach ($x in $gExe, $gDll) { (Get-Item -LiteralPath $x -Force).Attributes = 'Hidden, System' }
 $gP = [Diagnostics.Process]::Start($gExe, '-n 900 127.0.0.1')
-$runG = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-if (-not (Test-Path $runG)) { New-Item -Path $runG -Force | Out-Null }
-# Unquoted rundll32 line: the Hidden+System DLL comes after the Windows program.
-Set-ItemProperty -Path $runG -Name WazTokenBrokerTest -Value "$env:SystemRoot\System32\rundll32.exe $gDll,Start"
+Set-RunValue 'WazTokenBrokerTest' "$env:SystemRoot\System32\rundll32.exe $gDll,Start"
 $hsDir = "$env:TEMP\hs5b46aa00"; New-Item -ItemType Directory -Force -Path $hsDir | Out-Null
 Set-Content "$hsDir\eneio64.dat" 'dummy'; Set-Content "$hsDir\other.bin" 'dummy'
 Start-Sleep 2
@@ -1668,10 +1596,10 @@ Check (Has $r45 'File' 'HIGH' '\\Temp\\hs5b46aa00$' 'Random-named folder') 'Temp
 $r46 = Scan "$env:TEMP\x46.json" -Fix
 Check (-not (Get-Process -Id $gP.Id -ErrorAction SilentlyContinue)) 'loader process stopped'
 Check (-not (Test-Path -LiteralPath $gDir)) '{GUID} loader folder quarantined (RuntimeBroker.exe and QtsVFS.dll gone)'
-Check (-not (Get-ItemProperty -Path $runG -Name WazTokenBrokerTest -ErrorAction SilentlyContinue)) 'rundll32 Run value removed'
+Check (-not (Get-ItemProperty -Path $runU -Name WazTokenBrokerTest -ErrorAction SilentlyContinue)) 'rundll32 Run value removed'
 Check (-not (Test-Path -LiteralPath $hsDir)) 'Temp\hs<hex> drop folder quarantined whole'
 Stop-Process -Id $gP.Id -Force -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path $runG -Name WazTokenBrokerTest -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path $runU -Name WazTokenBrokerTest -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $gDir, $hsDir -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '=== Hidden+System DLLs in a Downloads folder: WARN on a clean PC, HIGH with other malware (7M72Y, Nov 2026) ===' -ForegroundColor Cyan
@@ -1680,7 +1608,6 @@ $hdDll = "$hdDir\wazhidden1.dll"; Set-Content $hdDll 'dummy'
 (Get-Item -LiteralPath $hdDll -Force).Attributes = 'Hidden, System'
 $rHs1 = Scan "$env:TEMP\xhs1.json"
 Check (Has $rHs1 'File' 'WARN' 'WazHiddenKit\\wazhidden1\.dll$' 'Hidden\+System') 'Hidden+System DLL in Downloads alone stays WARN'
-# An earlier -Fix found it but could not remove it (locked): HIGH even with nothing else left (WAZ-CM3AU -> TCKWD).
 $hsMf = "$q\20261210-000000"; New-Item -ItemType Directory -Force -Path $hsMf | Out-Null
 ConvertTo-Json @(@{ Kind = 'Failed'; Target = $hdDll; Item = 'File'; Error = 'Access to the path is denied.' }) | Set-Content -Encoding ASCII "$hsMf\manifest.json"
 $rHs1b = Scan "$env:TEMP\xhs1b.json"
@@ -1704,7 +1631,6 @@ function New-SampleKit($tagName) {
   Set-Content "$d\QtsVFS.dll" "dll $tagName"; Set-Content "$d\KV99AA0000.sys" "sys $tagName"; Set-Content "$d\eneio64.dat" "dat $tagName"
   Set-Content "$d\notes.docx" "doc $tagName"; New-TestZip "$d\bundle.zip" @('a.txt')
   foreach ($x in Get-ChildItem -LiteralPath $d -Force) { $x.Attributes = 'Hidden, System' }
-  # Running from the hiding folder, like the real loader.
   [Diagnostics.Process]::Start("$d\RuntimeBroker.exe", '-n 900 127.0.0.1') | Out-Null
   Start-Sleep 2
   $d
@@ -1731,16 +1657,13 @@ $sKit = New-SampleKit 'aa0001'
 $sLure = Join-Path $dl 'Notis Denda Sample 2026.exe'
 Set-Content -LiteralPath $sLure 'lure program stand-in from Downloads'
 $lureSha = (Get-FileHash -LiteralPath $sLure -Algorithm SHA256).Hash.ToLower()
-# Antivirus killer driver with no file extension in System32\drivers (WAZ-7WGFZ, Nov 2026).
 $kDrv = "$env:SystemRoot\System32\drivers\wazk1lr"; Set-Content -LiteralPath $kDrv 'antivirus killer stand-in'
 $kSha = (Get-FileHash -LiteralPath $kDrv -Algorithm SHA256).Hash.ToLower()
 & sc.exe create WazK1lr type= kernel start= demand binPath= $kDrv | Out-Null
-# Firefox WhatsApp Web storage: the '+' signs in its folder name must not make its files samples (Nov 2026).
 $ffWa = "$env:APPDATA\Mozilla\Firefox\Profiles\waz1.default-release\storage\default\https+++web.whatsapp.com"
 New-Item -ItemType Directory -Force -Path "$ffWa\idb" | Out-Null
 Set-Content -LiteralPath "$ffWa\.metadata-v2" 'https://web.whatsapp.com metadata stand-in'
 Set-Content -LiteralPath "$ffWa\idb\waz-blob" 'whatsapp data stand-in'
-# Inno Setup uninstall log next to a program: never a sample (WAZ-JPV34, Nov 2026).
 $innoDir = "$env:ProgramData\WazInnoTest"; New-Item -ItemType Directory -Force -Path $innoDir | Out-Null
 Set-Content -LiteralPath "$innoDir\unins000.dat" ('Inno Setup Uninstall Log (b) stand-in ' + ('x' * 20000))
 $innoSha = (Get-FileHash -LiteralPath "$innoDir\unins000.dat" -Algorithm SHA256).Hash.ToLower()
@@ -1784,13 +1707,10 @@ Stop-Job $sJob -ErrorAction SilentlyContinue; Remove-Job $sJob -Force -ErrorActi
 Check (-not (Test-Path -LiteralPath $sKit2)) 'second kit quarantined'
 Check ($x53 -match 'tiada sampel dihantar' -and -not (Test-Path $sGot)) 'answer other than Y sends no sample'
 Check (-not (Test-Path -LiteralPath "$sq\samples-pending.txt")) 'pending sample list cleared after a no'
-# Third run: suspicious program files the tool leaves in place (a driver installed while the antivirus killer was
-# active, a file Windows Defender detected) are offered too, as copies (WAJJE report, Nov 2026).
 $susDir = "$env:ProgramData\WazSuspect"
 New-Item -ItemType Directory -Force -Path $susDir | Out-Null
 $susDrv = "$susDir\wazsusdrv.sys"; $susDef = "$susDir\IS.dll"; $susDoc = "$susDir\readme.docx"
 Set-Content $susDrv 'suspect driver stand-in'; Set-Content $susDef 'defender detected stand-in'; Set-Content $susDoc 'document stand-in'
-# Read-only, like the quarantined svchostsr.exe that failed to send (WAZ-BE9PD, Dec 2026).
 (Get-Item -LiteralPath $susDef).IsReadOnly = $true
 & sc.exe create WazGoneNear type= kernel start= demand binPath= ($goneLib + '\5=!=[)](gone') | Out-Null
 & sc.exe delete WazGoneNear | Out-Null
@@ -1854,12 +1774,10 @@ Write-Host '=== Infection that comes back goes straight to Safe Mode (6S85A repo
 $qR = 'C:\WAZipQuarantineRecur'
 Remove-Item -LiteralPath $qR -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $safeDry -Force -ErrorAction SilentlyContinue
-# First-ever clean-up with one bad file: no forced Safe Mode.
 $nDll = "$env:TEMP\hs_rt32_waznrc01.dll"; Set-Content $nDll 'dummy'; (Get-Item -LiteralPath $nDll -Force).Attributes = 'Hidden, System'
 $r47 = Scan "$env:TEMP\x47.json" -Fix -Root $qR
 Check (-not (Test-Path -LiteralPath $nDll)) 'first clean-up quarantines the single bad file'
 Check (-not ((Test-Path $safeDry) -and ((Get-Content -Raw $safeDry) -match 'safeauto'))) 'first-ever clean-up with one bad file does not force Safe Mode'
-# ManageEngine's self-protected MEARWService left after the clean-up: straight to Safe Mode (83ZM9, M2USF, DBUAY).
 $nDll2 = "$env:TEMP\hs_rt32_waznrc02.dll"; Set-Content $nDll2 'dummy'; (Get-Item -LiteralPath $nDll2 -Force).Attributes = 'Hidden, System'
 Remove-Item -LiteralPath $safeDry -Force -ErrorAction SilentlyContinue
 $env:WAZIP_TEST_MELEFT = 'MEARWService'
@@ -1868,14 +1786,12 @@ Remove-Item Env:\WAZIP_TEST_MELEFT
 Check ((Test-Path $safeDry) -and ((Get-Content -Raw $safeDry) -match 'safeauto .*self-protection')) 'locked ManageEngine MEARWService goes straight to Safe Mode'
 Check ((Test-Path "$env:TEMP\x47me.out") -and (Select-String -LiteralPath "$env:TEMP\x47me.out" -SimpleMatch 'ManageEngine penggodam kunci dirinya' -Quiet)) 'Safe Mode reason explained in plain Malay'
 Remove-Item -LiteralPath $safeDry, "$env:TEMP\x47me.out", "$qR\safeauto-queued.txt" -Force -ErrorAction SilentlyContinue
-# v148 (AFU, Dec 2026): any item Windows blocks goes straight to Safe Mode, no "type 1" choice (WAZ-NQLTR).
 $nDll3 = "$env:TEMP\hs_rt32_waznrc03.dll"; Set-Content $nDll3 'dummy'; (Get-Item -LiteralPath $nDll3 -Force).Attributes = 'Hidden, System'
 $env:WAZIP_TEST_MELEFT = 'ManageEngine UEMS - Agent'
 $rBl = Scan "$env:TEMP\x47bl.json" -Fix -Root $qR -Out "$env:TEMP\x47bl.out"
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
 Check ($sd -match 'safeauto .*Windows blocks') "blocked leftovers go straight to Safe Mode without asking ($("$sd".Trim()))"
 Check ((Test-Path "$env:TEMP\x47bl.out") -and (Select-String -LiteralPath "$env:TEMP\x47bl.out" -SimpleMatch 'SIMPAN kerja anda' -Quiet)) 'automatic Safe Mode tells the user to save their work first'
-# Safe Mode set up last time never started: keep the choice instead of restarting into it again.
 Remove-Item -LiteralPath $safeDry -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath "$qR\safeauto-ran.txt" -Force -ErrorAction SilentlyContinue
 Set-Content -LiteralPath "$qR\safeauto-queued.txt" -Value 'queued 2026-12-21T19:06:00'
@@ -1885,7 +1801,6 @@ Remove-Item Env:\WAZIP_TEST_MELEFT
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
 Check ($sd -notmatch 'safeauto') "Safe Mode that did not start last time is not forced again ($("$sd".Trim()))"
 Remove-Item -LiteralPath $safeDry, "$env:TEMP\x47bl.out", "$qR\safeauto-queued.txt", $nDll3, $nDll4 -Force -ErrorAction SilentlyContinue
-# An earlier clean-up stopped a malware process; now a loader process is running again.
 $oldD = Join-Path $qR '20200101-000000'; New-Item -ItemType Directory -Force -Path $oldD | Out-Null
 '[{"Kind":"Process","Target":"RuntimeBroker.exe (PID 1)"}]' | Out-File -Encoding UTF8 (Join-Path $oldD 'manifest.json')
 $rDir = Join-Path $env:LOCALAPPDATA '{437711d0-7b49-7cbc-e129-df32973225bb}'
@@ -1893,7 +1808,7 @@ New-Item -ItemType Directory -Force -Path $rDir | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$rDir\RuntimeBroker.exe"
 $rP = [Diagnostics.Process]::Start("$rDir\RuntimeBroker.exe", '-n 900 127.0.0.1')
 Start-Sleep 2
-# The report is offered before the reboot, while there is internet (stand-in inbox unreachable, so it lands as a file).
+# The stand-in inbox is unreachable, so the report lands as a file.
 $repDirPre = "$env:TEMP\waz-rep-pre"; Remove-Item -LiteralPath $repDirPre -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $repDirPre | Out-Null
 $env:WAZIP_TEST_REPORT_DIR = $repDirPre; $env:WAZIP_TEST_REPORT_URL = 'http://127.0.0.1:8795/report'
@@ -1903,7 +1818,6 @@ Check (@(Get-ChildItem -LiteralPath $repDirPre -Filter 'Laporan-WAZIP-*.zip').Co
 Remove-Item -LiteralPath $repDirPre -Recurse -Force -ErrorAction SilentlyContinue
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
 Check ($sd -match 'safeauto .*came back') "malware back after an earlier clean-up goes to Safe Mode ($("$sd".Trim()))"
-# The online pass holds the evidence (loader, folder, task): its report must be kept before the reboot (GMK9P/ED88Q, Nov 2026).
 $pend = @(Get-ChildItem -LiteralPath $qR -Filter 'report-pending-*.zip' -ErrorAction SilentlyContinue)
 $pendSum = $null
 if ($pend.Count) {
@@ -1912,7 +1826,6 @@ if ($pend.Count) {
   $zr.Dispose()
 }
 Check ($pend.Count -eq 1 -and $pendSum -match 'RuntimeBroker') "online report kept as pending before the Safe Mode reboot ($($pend.Count) file(s))"
-# Next normal run: the pending report goes out with the offer (stand-in inbox unreachable, so it lands as a file).
 $repDirR = "$env:TEMP\waz-rep-recur"; Remove-Item -LiteralPath $repDirR -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $repDirR | Out-Null
 $env:WAZIP_TEST_REPORT_DIR = $repDirR; $env:WAZIP_TEST_REPORT_URL = 'http://127.0.0.1:8795/report'
@@ -1922,7 +1835,6 @@ Check (@(Get-ChildItem -LiteralPath $repDirR -Filter 'Laporan-WAZIP-*.zip').Coun
 Remove-Item -LiteralPath $repDirR -Recurse -Force -ErrorAction SilentlyContinue
 Check (-not (Test-Path -LiteralPath $rDir)) 'online pass still quarantines the loader folder before Safe Mode'
 Stop-Process -Id $rP.Id -Force -ErrorAction SilentlyContinue
-# Loader running together with an antivirus-killer driver, on a PC never cleaned before.
 Remove-Item -LiteralPath $qR, $safeDry -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $rDir | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$rDir\RuntimeBroker.exe"
@@ -1938,7 +1850,6 @@ Check ((Get-Content -Raw -LiteralPath "$qR\safeauto-queued.txt" -ErrorAction Sil
 Stop-Process -Id $rP.Id -Force -ErrorAction SilentlyContinue
 & sc.exe delete WazBootRepairRc | Out-Null
 Remove-Item -LiteralPath $rDir, $qR, $safeDry, $kvSys -Recurse -Force -ErrorAction SilentlyContinue
-# Safe Mode setup fails: the reason and the recovery steps are shown right there (WAZ-PU7JW, Nov 2026).
 New-Item -ItemType Directory -Force -Path $rDir | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$rDir\RuntimeBroker.exe"
 $rP = [Diagnostics.Process]::Start("$rDir\RuntimeBroker.exe", '-n 900 127.0.0.1')
@@ -1954,7 +1865,6 @@ Check ((Get-Content -Raw -LiteralPath "$qR\safeauto-queued.txt" -ErrorAction Sil
 Stop-Process -Id $rP.Id -Force -ErrorAction SilentlyContinue
 & sc.exe delete WazBootRepairRc | Out-Null
 Remove-Item -LiteralPath $rDir, $qR, $safeDry, $kvSys -Recurse -Force -ErrorAction SilentlyContinue
-# Sophos on the PC: it blocks the Safe Mode start entry, so the recovery steps are given at once (WAZ-2JCQL).
 New-Item -ItemType Directory -Force -Path $rDir | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$rDir\RuntimeBroker.exe"
 $rP = [Diagnostics.Process]::Start("$rDir\RuntimeBroker.exe", '-n 900 127.0.0.1')
@@ -1971,7 +1881,6 @@ Check ($x49s -match 'Could not set up automatic Safe Mode \([^)]*Sophos' -and $s
 Stop-Process -Id $rP.Id -Force -ErrorAction SilentlyContinue
 & sc.exe delete WazBootRepairRc | Out-Null
 Remove-Item -LiteralPath $rDir, $qR, $safeDry, $kvSys -Recurse -Force -ErrorAction SilentlyContinue
-# Safe Mode set up earlier but never started: the next run says so (WAZ-K6RTR..CT2HP, Nov 2026).
 $qSm = Join-Path $env:TEMP 'qSafeMissed'
 New-Item -ItemType Directory -Force -Path $qSm | Out-Null
 Set-Content -LiteralPath "$qSm\safeauto-queued.txt" -Value 'queued 2026-11-13T23:00:00'
@@ -1984,7 +1893,6 @@ Set-Content -LiteralPath "$qSm\safeauto-ran.txt" -Value 'ran'
 $rSm2 = Scan "$env:TEMP\xsm2.json" -Root $qSm
 Check (-not (Has $rSm2 'Info' 'WARN' '^Automatic Safe Mode did not run')) 'Safe Mode that did run is not reported as missed'
 Remove-Item -LiteralPath $qSm -Recurse -Force -ErrorAction SilentlyContinue
-# Same loader, but a Windows update waits for a restart: no Safe Mode (it would fail with "undoing changes").
 New-Item -ItemType Directory -Force -Path $rDir | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\PING.EXE" -Destination "$rDir\RuntimeBroker.exe"
 $rP = [Diagnostics.Process]::Start("$rDir\RuntimeBroker.exe", '-n 900 127.0.0.1')
@@ -1997,7 +1905,6 @@ Remove-Item Env:\WAZIP_TEST_UPDATEPENDING
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
 Check ($sd -match 'update-pending' -and $sd -notmatch 'safeauto') "pending Windows update stops the Safe Mode restart ($("$sd".Trim()))"
 Check ((Get-Content -Raw "$env:TEMP\x49u.out") -match 'Update and restart') 'pending Windows update: user told to Update and restart first'
-# R: the tool restarts for the user and queues itself to run again after the restart (WAZ-WXZB4..87HWG, Nov 2026).
 $replant = {
   Stop-Process -Id $rP.Id -Force -ErrorAction SilentlyContinue; & sc.exe delete WazBootRepairRc | Out-Null; Start-Sleep 1
   New-Item -ItemType Directory -Force -Path $rDir | Out-Null
@@ -2012,7 +1919,6 @@ $env:WAZIP_TEST_UPDATEPENDING = '1'; $env:WAZIP_TEST_UPDRESTART = 'R'
 $r49r = Scan "$env:TEMP\x49r.json" -Fix -Root $qR -Out "$env:TEMP\x49r.out"
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
 Check ($sd -match 'update-restart .*-Fix' -and (Test-Path (Join-Path $qR 'update-restart.txt'))) "R restarts for the user and runs the tool again ($("$sd".Trim()))"
-# Still pending after that restart: open Windows Update instead of restarting again.
 & $replant
 $r49t = Scan "$env:TEMP\x49t.json" -Fix -Root $qR -Out "$env:TEMP\x49t.out"
 $sd = if (Test-Path $safeDry) { Get-Content -Raw $safeDry } else { '' }
@@ -2052,7 +1958,7 @@ $rtHad = Test-Path -LiteralPath $rtKey
 $rtOld = (Get-ItemProperty -LiteralPath $rtKey -ErrorAction SilentlyContinue).DisableRealtimeMonitoring
 New-Item -Path $rtKey -Force | Out-Null
 New-ItemProperty -Path $rtKey -Name DisableRealtimeMonitoring -Value 1 -PropertyType DWord -Force | Out-Null
-# v138: Y switches Defender back on; the hook records the call instead, so the runner's Defender is left alone.
+# The hook records the call instead, so the runner's Defender is left alone.
 $defOn = "$env:TEMP\xdefon.txt"; Remove-Item -LiteralPath $defOn -Force -ErrorAction SilentlyContinue; $env:WAZIP_TEST_DEFON = $defOn
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472;Other AV=266240'
 $rAv2 = Scan "$env:TEMP\xav2.json" -Owner Office
@@ -2061,7 +1967,6 @@ $rAv3 = Scan "$env:TEMP\xav3.json"
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472'
 $rAv5 = Scan "$env:TEMP\xav5.json" -Owner Office
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472'; Remove-Item Env:\WAZIP_TEST_WINDEFEND
-# Defender service missing (WAZ-EM38E): the run offers the Windows repair and removes the Defender-off policies first.
 $env:WAZIP_TEST_AVSTATE = 'none'; $env:WAZIP_TEST_WINDEFEND = 'missing'; $defPlan = "$env:TEMP\xdefrepair.txt"; $env:WAZIP_TEST_DEFREPAIR = $defPlan
 Remove-Item -LiteralPath $defPlan -Force -ErrorAction SilentlyContinue
 $rAv4 = Scan "$env:TEMP\xav4.json" -Owner Office
@@ -2072,14 +1977,13 @@ Check ($null -eq (Get-ItemProperty -LiteralPath $rtKey -ErrorAction SilentlyCont
 Remove-Item Env:\WAZIP_TEST_DEFREPAIR; Remove-Item -LiteralPath $defPlan -Force -ErrorAction SilentlyContinue
 New-ItemProperty -Path $rtKey -Name DisableRealtimeMonitoring -Value 1 -PropertyType DWord -Force | Out-Null
 $env:WAZIP_TEST_AVSTATE = 'Windows Defender=393472'; Remove-Item Env:\WAZIP_TEST_WINDEFEND
-# Debugger hijack (WAZ-LD2EW): the Windows Security tray icon, which a server runner never starts, plus a harmless one.
+# The Windows Security tray icon, which a server runner never starts, plus a harmless one.
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 New-Item -Path "$ifeo\SecurityHealthSystray.exe" -Force | Out-Null
 New-ItemProperty -Path "$ifeo\SecurityHealthSystray.exe" -Name Debugger -Value 'systray.exe' -Force | Out-Null
 New-Item -Path "$ifeo\wazifeotest.exe" -Force | Out-Null
 New-ItemProperty -Path "$ifeo\wazifeotest.exe" -Name Debugger -Value 'C:\Tools\procexp64.exe' -Force | Out-Null
-# v150 cleanmgr take-over (AFU 24/12): IFEO debugger, user windir, SilentProcessExit monitor. Paths that do not exist,
-# so if SilentCleanup fires during the test nothing starts.
+# Paths that do not exist, so if SilentCleanup fires during the test nothing starts.
 $cmHad = Test-Path -LiteralPath "$ifeo\cleanmgr.exe"
 New-Item -Path "$ifeo\cleanmgr.exe" -Force | Out-Null
 New-ItemProperty -Path "$ifeo\cleanmgr.exe" -Name Debugger -Value 'C:\wazcm\cmd.exe' -Force | Out-Null
@@ -2146,17 +2050,16 @@ Set-Content "$env:TEMP\dp2.txt" "select vdisk file=`"$vhdV`"`r`ndetach vdisk`r`n
 & diskpart.exe /s "$env:TEMP\dp2.txt" | Out-Null
 Remove-Item -LiteralPath $vdir -Recurse -Force -ErrorAction SilentlyContinue
 Remove-MpPreference -ExclusionProcess 'QtsUpdater.exe' -ErrorAction SilentlyContinue
-# Report anonymiser: everyday-word account names, Downloads file names, quarantine copies.
 New-Item -ItemType Directory -Force -Path 'C:\Users\Dell', 'C:\Users\User' | Out-Null
 $piiIn = "$env:TEMP\waz-pii.txt"
 @(
   "C:\Users\$env:USERNAME\AppData\Local\Google\Chrome\User Data\Default"
   'C:\Program Files\Dell\SupportAssist\x.exe'
   'Publisher: Dell, Inc.'
-  "C:\Users\$env:USERNAME\Downloads\SPK SOLEH 2024.zip"
-  "C:\Users\$env:USERNAME\Downloads\KPMG-ITMAX\ITMAX.rar"
+  "C:\Users\$env:USERNAME\Downloads\SURAT CONTOH 2024.zip"
+  "C:\Users\$env:USERNAME\Downloads\SYARIKAT-REKAAN\REKAAN.rar"
   "C:\Users\$env:USERNAME\Downloads\Rekonsiliasi Akun.zip"
-  'C:\WAZipQuarantine\20261106-1\file-3-SPK SOLEH 2024.zip.quarantine'
+  'C:\WAZipQuarantine\20261106-1\file-3-SURAT CONTOH 2024.zip.quarantine'
   "$env:COMPUTERNAME\User"
 ) -join "`r`n" | Set-Content -LiteralPath $piiIn -Encoding ASCII
 $env:WAZIP_TEST_PII = $piiIn
@@ -2165,7 +2068,7 @@ Remove-Item Env:\WAZIP_TEST_PII
 $po = if (Test-Path "$piiIn.out") { Get-Content -Raw "$piiIn.out" } else { '' }
 Write-Host $po
 Check ($po -match 'Chrome\\User Data' -and $po -match 'Program Files\\Dell\\SupportAssist' -and $po -match 'Dell, Inc\.') 'everyday words that are also account names are kept'
-Check ($po -match '<user>\\Downloads\\<file>\.zip' -and $po -match '<user>\\Downloads\\<folder>\\<file>\.rar' -and $po -notmatch 'SOLEH|ITMAX') 'Downloads file and folder names are hidden'
+Check ($po -match '<user>\\Downloads\\<file>\.zip' -and $po -match '<user>\\Downloads\\<folder>\\<file>\.rar' -and $po -notmatch 'CONTOH|REKAAN') 'Downloads file and folder names are hidden'
 Check ($po -match 'Rekonsiliasi Akun\.zip') 'lure file names are kept as evidence'
 Check ($po -match 'file-3-<file>\.zip\.quarantine') 'quarantine copies of hidden names are hidden too'
 Check ($po -match '<name>\\<name>' -and $po -notmatch [regex]::Escape($env:COMPUTERNAME) -and $po -notmatch '<<') 'account name after the PC name is hidden, with no doubled markers'
@@ -2194,7 +2097,6 @@ Check (-not (Test-Path -LiteralPath $pubSym)) 'whole Public symbol folder quaran
 Check ($sd -match 'safeauto .*again and again') "antivirus killer reinstalled again and again goes to Safe Mode ($("$sd".Trim()))"
 Stop-Process -Id $pP.Id -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $pubSym, $qW, $safeDry -Recurse -Force -ErrorAction SilentlyContinue
-# Driver file named with symbols straight in Temp, installed and deleted again (WAZ-RJFPZ: RCFlCtrl).
 $tmpSym = Join-Path $env:TEMP '~157453393147`~`&=!&+%4'
 Set-Content -LiteralPath $tmpSym 'driver stand-in'
 foreach ($i in 1..3) {

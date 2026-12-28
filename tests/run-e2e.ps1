@@ -1,4 +1,3 @@
-# End-to-end test: clean scan -> plant -> scan -> fix -> rescan -> restore.
 # Runs on Windows PowerShell 5.1 as Administrator (GitHub Actions windows runner).
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -10,7 +9,7 @@ $env:WAZIP_NO_PROMPT = '1'
 $uacK = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 Set-ItemProperty -LiteralPath $uacK -Name ConsentPromptBehaviorAdmin -Value 5 -Type DWord; Set-ItemProperty -LiteralPath $uacK -Name EnableLUA -Value 1 -Type DWord
 $env:WAZIP_TEST_SAFEAUTO_DRY = "$env:TEMP\waz-safeauto-e2e.txt"
-# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one (v137).
+# The runner's own Defender exclusions (whole drives) stay; the tool removes every other one.
 $mp0 = Get-MpPreference -ErrorAction SilentlyContinue
 $env:WAZIP_TEST_KEEP_EXCL = (@($mp0.ExclusionPath) + @($mp0.ExclusionProcess) + @($mp0.ExclusionExtension) + @($mp0.ExclusionIpAddress) | Where-Object { $_ }) -join ';'
 function Check($ok, $msg) {
@@ -31,6 +30,7 @@ $pe = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile((
 Check (@($pe).Count -eq 0) "run.ps1 has no syntax errors ($(@($pe | ForEach-Object { $_.Message }) -join '; '))"
 
 Write-Host '=== 1. Clean machine ===' -ForegroundColor Cyan
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'plant-clean.ps1') | Out-Host
 $r = Scan "$env:TEMP\r1.json"
 Check ($r.High.Count -eq 0) "clean machine has no HIGH findings (got $($r.High.Count): $(($r.High | ForEach-Object Target) -join '; '))"
 

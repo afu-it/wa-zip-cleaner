@@ -1,0 +1,7 @@
+#!/bin/bash
+# Syntax, Windows PowerShell 5.1 compatibility, lint and unit tests. Needs only curl; the rest is pinned in tools/dev-deps.sh.
+set -euo pipefail
+cd "$(dirname "$0")"
+tools/dev-deps.sh pwsh pssa
+export POWERSHELL_TELEMETRY_OPTOUT=1 POWERSHELL_UPDATECHECK=Off
+exec .tools/pwsh/pwsh -NoProfile -File tests/check.ps1 "$@"

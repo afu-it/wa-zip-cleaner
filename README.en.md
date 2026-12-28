@@ -270,7 +270,7 @@ If the tool warns about a remote-control program you never installed, and the no
 4. Right-click the name and choose **Uninstall manually**. It removes the files, services and registry entries without asking for a PIN.
 5. Restart the PC, then run this tool again.
 
-For ManageEngine it is easier: run this tool and answer **2** (personal PC). The tool force-removes it. You can also email ManageEngine support and tell them their account is being used by an attacker to control your PC, so they can shut that account down.
+For ManageEngine it is easier: run this tool and type **Y**. The tool force-removes it. You can also email ManageEngine support and tell them their account is being used by an attacker to control your PC, so they can shut that account down.
 
 Some people suggest GMER to remove ManageEngine. We do not recommend it, because GMER has not been updated in a long time and does not suit Windows 11. Use this tool or Bulk Crap Uninstaller.
 
@@ -343,7 +343,7 @@ IOCs: [IOCS.md](IOCS.md), [docs/iocs.csv](docs/iocs.csv). Case reports (findings
 This project is free and open source. Anyone can help: developers, vibecoders, the Malaysian cybersecurity community.
 
 - Found a new version of this malware? Open an [Issue](https://github.com/afu-it/wa-zip-cleaner/issues) with the hash or a VirusTotal/Triage link. Do not upload the malware file directly.
-- Can code? Add detection to `wa-zip-cleaner.ps1` or a rule to `winos4-whatsapp.yar`, and open a Pull Request. Make sure the tests pass.
+- Can code? Add detection to `wa-zip-cleaner.ps1` or a rule to `winos4-whatsapp.yar`, and open a Pull Request. Run `./check` first (Mac or Linux); the Windows tests run by themselves in the Pull Request.
 - Can write or design? Help improve this guide, translate it, or make a warning poster.
 - Security person? Review [docs/REPORT.md](docs/REPORT.md), or share the IOCs to MalwareBazaar/ThreatFox.
 
